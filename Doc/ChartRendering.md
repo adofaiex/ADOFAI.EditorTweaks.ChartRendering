@@ -205,6 +205,23 @@ Patch 点：
 - 音频来自 Unity mixer 的离线输出，不需要靠输入偏移修正。
 - 之前视觉起点和音频起点很小相位差就是由这里暴露出来的。
 
+### 游戏里用真实时钟的效果
+
+`Time.captureFramerate` 只让 `Time.time` / `Time.deltaTime` 按视频帧前进，`Time.unscaledTime` / `unscaledDeltaTime` 仍跟真实时钟走。`ChartRenderUnscaledTimePatch` 把下面这些游戏类里对它们的读取换成渲染时钟（渲染外返回 Unity 原值）：
+
+| 类 | 效果 |
+|---|---|
+| `PlanetSprite` | 星球表面自转 |
+| `PlanetRenderer` | 彩虹星球、Miss 闪光 |
+| `Hitstop` / `Kickback` | 打击停顿、镜头后坐 |
+| `LetterMovement` | 文字装饰的波浪和抖动 |
+| `scrCountdown` | 快速起飞时 “Go!” 文字停留的时间（1.1.3） |
+| `scrDecoration` | 装饰 hitbox 的重复触发间隔（1.1.3） |
+
+故意不改的：conductor 和输入相关的真实时间（`scrConductor`、`scrPlayer`）、只在菜单 / 暂停 / 选关 / 编辑器里出现的效果。谱面事件（移动镜头、移动轨道、屏幕震动 `ffxShakeScreenPlus` 等）用的是 DOTween 默认的缩放时间，本来就跟视频走。
+
+检查方法：用 `ilspycmd` 把 `Assembly-CSharp.dll` 反编译到临时目录，搜 `Time.unscaledTime`、`unscaledDeltaTime`、`realtimeSinceStartup` 和 `SetUpdate(isIndependentUpdate: true)`，看哪些类会出现在谱面播放画面里。
+
 ### 游戏画面捕获后端
 
 游戏画面模式有两种捕获后端，可在设置页选择：
