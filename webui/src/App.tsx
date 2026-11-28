@@ -81,11 +81,11 @@ const settingLabels: Record<string, Record<string, string>> = {
   ChartRenderCaptureFormat: { rgba: "RGBA", bgra: "BGRA" },
   ChartRenderPreviewMode: { full: "完整", dim: "暗色", minimal: "极简" },
   ChartRenderVideoCodec: {
-    h264: "H.264（推荐）",
-    hevc: "HEVC",
+    h264: "H.264 / AVC（推荐）",
+    hevc: "H.265 / HEVC",
     av1: "AV1",
     prores: "ProRes 422 HQ",
-    vvc: "H.266（实验性）",
+    vvc: "H.266 / VVC（实验性）",
   },
 };
 
@@ -119,7 +119,7 @@ function applyContainerRules(current: SettingsState, requested: Partial<Settings
   const codec = next.ChartRenderVideoCodec.toLowerCase();
   if (next.ChartRenderConstantBitrate && (codec === "prores" || codec === "vvc")) {
     changes.ChartRenderConstantBitrate = false;
-    notes.push(codec === "prores" ? "ProRes 不支持恒定比特率，已关闭 CBR。" : "H.266 不支持恒定比特率，已关闭 CBR。");
+    notes.push(codec === "prores" ? "ProRes 不支持恒定比特率，已关闭 CBR。" : "H.266 / VVC 不支持恒定比特率，已关闭 CBR。");
   }
 
   const format = (changes.ChartRenderVideoFormat ?? next.ChartRenderVideoFormat).toLowerCase();
@@ -142,12 +142,12 @@ const SHARE_KEYS: Array<keyof SettingsState> = [
 ];
 
 const RENDER_PRESETS: Array<{ id: string; name: string; detail: string; changes: Partial<SettingsState> }> = [
-  { id: "bili1080", name: "B 站 1080p60", detail: "1920×1080 · 60 · H.264 · 标准 · AAC 320k", changes: { ChartRenderWidth: 1920, ChartRenderHeight: 1080, ChartRenderFps: 60, ChartRenderVideoCodec: "h264", ChartRenderQualityTier: "standard", ChartRenderVideoFormat: "mp4", ChartRenderAudioFormat: "aac", ChartRenderConstantBitrate: false } },
-  { id: "bili4k", name: "B 站 4K60", detail: "3840×2160 · 60 · HEVC · 标准（B 站推荐 H.264 / HEVC）", changes: { ChartRenderWidth: 3840, ChartRenderHeight: 2160, ChartRenderFps: 60, ChartRenderVideoCodec: "hevc", ChartRenderQualityTier: "standard", ChartRenderVideoFormat: "mp4", ChartRenderAudioFormat: "aac", ChartRenderConstantBitrate: false } },
-  { id: "yt4k", name: "YouTube 4K60", detail: "3840×2160 · 60 · H.264 · 标准（YouTube 推荐 H.264）", changes: { ChartRenderWidth: 3840, ChartRenderHeight: 2160, ChartRenderFps: 60, ChartRenderVideoCodec: "h264", ChartRenderQualityTier: "standard", ChartRenderVideoFormat: "mp4", ChartRenderAudioFormat: "aac", ChartRenderConstantBitrate: false } },
-  { id: "archive4k", name: "4K 存档", detail: "3840×2160 · 60 · HEVC · 高质量", changes: { ChartRenderWidth: 3840, ChartRenderHeight: 2160, ChartRenderFps: 60, ChartRenderVideoCodec: "hevc", ChartRenderQualityTier: "high", ChartRenderVideoFormat: "mp4", ChartRenderAudioFormat: "aac", ChartRenderConstantBitrate: false } },
+  { id: "bili1080", name: "B 站 1080p60", detail: "1920×1080 · 60 · H.264 / AVC · 标准 · AAC 320k", changes: { ChartRenderWidth: 1920, ChartRenderHeight: 1080, ChartRenderFps: 60, ChartRenderVideoCodec: "h264", ChartRenderQualityTier: "standard", ChartRenderVideoFormat: "mp4", ChartRenderAudioFormat: "aac", ChartRenderConstantBitrate: false } },
+  { id: "bili4k", name: "B 站 4K60", detail: "3840×2160 · 60 · H.265 / HEVC · 标准（B 站推荐 H.264 / AVC、H.265 / HEVC）", changes: { ChartRenderWidth: 3840, ChartRenderHeight: 2160, ChartRenderFps: 60, ChartRenderVideoCodec: "hevc", ChartRenderQualityTier: "standard", ChartRenderVideoFormat: "mp4", ChartRenderAudioFormat: "aac", ChartRenderConstantBitrate: false } },
+  { id: "yt4k", name: "YouTube 4K60", detail: "3840×2160 · 60 · H.264 / AVC · 标准（YouTube 推荐 H.264 / AVC）", changes: { ChartRenderWidth: 3840, ChartRenderHeight: 2160, ChartRenderFps: 60, ChartRenderVideoCodec: "h264", ChartRenderQualityTier: "standard", ChartRenderVideoFormat: "mp4", ChartRenderAudioFormat: "aac", ChartRenderConstantBitrate: false } },
+  { id: "archive4k", name: "4K 存档", detail: "3840×2160 · 60 · H.265 / HEVC · 高质量", changes: { ChartRenderWidth: 3840, ChartRenderHeight: 2160, ChartRenderFps: 60, ChartRenderVideoCodec: "hevc", ChartRenderQualityTier: "high", ChartRenderVideoFormat: "mp4", ChartRenderAudioFormat: "aac", ChartRenderConstantBitrate: false } },
   { id: "edit", name: "剪辑用", detail: "1920×1080 · 60 · ProRes · MOV · ALAC", changes: { ChartRenderWidth: 1920, ChartRenderHeight: 1080, ChartRenderFps: 60, ChartRenderVideoCodec: "prores", ChartRenderVideoFormat: "mov", ChartRenderAudioFormat: "alac", ChartRenderConstantBitrate: false } },
-  { id: "preview", name: "快速预览", detail: "1280×720 · 30 · H.264 · 小文件", changes: { ChartRenderWidth: 1280, ChartRenderHeight: 720, ChartRenderFps: 30, ChartRenderVideoCodec: "h264", ChartRenderQualityTier: "small", ChartRenderVideoFormat: "mp4", ChartRenderAudioFormat: "aac", ChartRenderConstantBitrate: false } },
+  { id: "preview", name: "快速预览", detail: "1280×720 · 30 · H.264 / AVC · 小文件", changes: { ChartRenderWidth: 1280, ChartRenderHeight: 720, ChartRenderFps: 30, ChartRenderVideoCodec: "h264", ChartRenderQualityTier: "small", ChartRenderVideoFormat: "mp4", ChartRenderAudioFormat: "aac", ChartRenderConstantBitrate: false } },
 ];
 
 type SettingsHandler = (changes: Partial<SettingsState>) => void;
@@ -519,11 +519,11 @@ function FormatAvailability({ encoders, disabled, onDetect }: { encoders: Encode
   const has = Object.keys(r).length > 0;
   const vendor = (codec: string): string | null => r[`${codec}_nvenc`] ? "NVIDIA" : r[`${codec}_amf`] ? "AMD" : r[`${codec}_qsv`] ? "Intel" : null;
   const rows: Array<{ name: string; ok: boolean; how: string; tip: string }> = [
-    { name: "H.264", ok: true, how: vendor("h264") ? `显卡编码（${vendor("h264")}）` : "CPU 编码", tip: vendor("h264") ? "最快，推荐" : "较慢" },
-    { name: "HEVC / H.265", ok: true, how: vendor("hevc") ? `显卡编码（${vendor("hevc")}）` : "CPU 编码", tip: "文件比 H.264 小" },
+    { name: "H.264 / AVC", ok: true, how: vendor("h264") ? `显卡编码（${vendor("h264")}）` : "CPU 编码", tip: vendor("h264") ? "最快，推荐" : "较慢" },
+    { name: "H.265 / HEVC", ok: true, how: vendor("hevc") ? `显卡编码（${vendor("hevc")}）` : "CPU 编码", tip: "文件比 H.264 / AVC 小" },
     { name: "AV1", ok: Boolean(vendor("av1")), how: vendor("av1") ? `显卡编码（${vendor("av1")}）` : r.libsvtav1 || r["libaom-av1"] ? "CPU 编码" : "不可用", tip: vendor("av1") ? "体积最小" : "这块显卡不支持 AV1 显卡编码（需要 RTX 40 / RDNA 3 / Intel Arc），渲染会慢一些" },
     { name: "ProRes", ok: Boolean(r.prores_aw), how: r.prores_aw ? "CPU 编码" : "不可用", tip: "给剪辑软件用" },
-    { name: "H.266", ok: false, how: r.libvvenc ? "CPU 编码" : "不可用", tip: "实验性，非常慢" },
+    { name: "H.266 / VVC", ok: false, how: r.libvvenc ? "CPU 编码" : "不可用", tip: "实验性，非常慢" },
   ];
   const noVendor = has && !["nvenc", "amf", "qsv"].some((suffix) => Object.keys(r).some((k) => k.endsWith(`_${suffix}`) && r[k]));
   const amdIntelMissing = has && !Object.keys(r).some((k) => (k.endsWith("_amf") || k.endsWith("_qsv")) && r[k]);
@@ -756,7 +756,7 @@ function QualityPage({ state, onSettings, locked }: { state: WebUiState; onSetti
   const encoderNote = predicted === null
     ? (state.encoders.status === "detecting" ? "正在检测这台电脑能用的编码器…" : "还没有编码器检测结果。")
     : predicted === "none"
-      ? `这台电脑没有可用的 ${isVvc ? "H.266" : "AV1"} 编码器，渲染会失败，请换一种格式。`
+      ? `这台电脑没有可用的 ${isVvc ? "H.266 / VVC" : "AV1"} 编码器，渲染会失败，请换一种格式。`
       : `这台电脑将使用：${encoderLabels[predicted] ?? predicted}${fellBack ? "。没有可用的显卡编码器，改用 CPU（较慢）" : ""}。`;
   const custom = tier === "custom";
   const tierValue = (id: string) => tierQuality(state, family, id);
@@ -771,9 +771,9 @@ function QualityPage({ state, onSettings, locked }: { state: WebUiState; onSetti
   return <>
     <LockedNote state={state} />
     <Panel title="视频编码格式">
-      <ChipSetting label="格式" value={codec} options={[["h264", "H.264（推荐）"], ["hevc", "HEVC"], ["av1", "AV1"], ["prores", "ProRes"], ["vvc", "H.266（实验性）"]]} onChange={(value) => onSettings({ ChartRenderVideoCodec: value })} disabled={locked} />
+      <ChipSetting label="格式" value={codec} options={[["h264", "H.264 / AVC（推荐）"], ["hevc", "H.265 / HEVC"], ["av1", "AV1"], ["prores", "ProRes"], ["vvc", "H.266 / VVC（实验性）"]]} onChange={(value) => onSettings({ ChartRenderVideoCodec: value })} disabled={locked} />
       <InfoBlock text={encoderNote} />
-      {isVvc ? <div className="settings-note warning-note">H.266 是实验性格式：只能 CPU 编码，1080p60 大约每秒几帧，大多数播放器和网站打不开，仅供尝鲜。</div> : null}
+      {isVvc ? <div className="settings-note warning-note">H.266 / VVC 是实验性格式：只能 CPU 编码，1080p60 大约每秒几帧，大多数播放器和网站打不开，仅供尝鲜。</div> : null}
       {isProRes ? <div className="settings-note">ProRes 文件很大，适合导入剪辑软件；会自动使用 MOV，FLAC 会改为 ALAC。</div> : null}
     </Panel>
     <Panel title="画质" hint={renderSeconds(state) != null ? `按当前谱面 ${formatDuration(renderSeconds(state) ?? 0)}${s.ChartRenderUseSelectedRange && state.chart.selectionSeconds > 0 ? "（选中段落）" : ""}估算` : "加载谱面后显示大小估算"}>
@@ -978,8 +978,8 @@ function ToolsPage({ state, onSettings, locked, demo, onAction, onOpenDocument }
   };
   return <>
     <Panel title="遇到问题">
-      <div className="tool-row"><IconExport /><div><strong>导出诊断包</strong><span>打包最近的渲染日志、游戏日志、电脑和编码器信息、日志分析指南。整包发给 AI 或开发者即可；令牌和用户名已去掉。</span></div><Button className="primary-button" loading={exporting} onClick={exportDiagnostics}>导出</Button></div>
-      {exported ? <div className="info-block"><IconCheckCircle /><span>已导出 {exported.file}（{formatBytes(exported.bytes)}）。可以直接发给 AI，并说一句“请按诊断包里的《日志分析指南》分析问题”。<span className="button-row">{demo ? null : <a className="link-button" href={diagnosticsDownloadUrl(exported.file)}>下载到这台设备</a>}<button type="button" className="link-button" onClick={() => demo ? Message.info("演示状态：会打开诊断包所在文件夹。") : onAction("/api/folders/open", { target: "diagnostics" }, "")}>打开所在文件夹</button></span></span></div> : null}
+      <div className="tool-row"><IconExport /><div><strong>导出诊断包</strong><span>打包最近的渲染日志、游戏日志、电脑和编码器信息、日志分析指南。日志都存成 .txt（网页版 AI 一般不支持 .log），也可以直接传合并好的「05-诊断报告.txt」；令牌和用户名已去掉。</span></div><Button className="primary-button" loading={exporting} onClick={exportDiagnostics}>导出</Button></div>
+      {exported ? <div className="info-block"><IconCheckCircle /><span>已导出 {exported.file}（{formatBytes(exported.bytes)}）。可以直接发给 AI：优先传包里的「05-诊断报告.txt」，并说一句“请按里面的《日志分析指南》分析问题”。<span className="button-row">{demo ? null : <a className="link-button" href={diagnosticsDownloadUrl(exported.file)}>下载到这台设备</a>}<button type="button" className="link-button" onClick={() => demo ? Message.info("演示状态：会打开诊断包所在文件夹。") : onAction("/api/folders/open", { target: "diagnostics" }, "")}>打开所在文件夹</button></span></span></div> : null}
       <SettingSwitch label="诊断模式" description="日志记录得更详细，渲染完保留临时文件方便检查。排查问题时再打开，平时关着。" value={state.settings.ChartRenderDiagnosticMode} onChange={(value) => onSettings({ ChartRenderDiagnosticMode: value })} disabled={locked} />
     </Panel>
     <Panel title="空间">
@@ -1218,20 +1218,20 @@ function CustomSelect({ group, value, options, onChange, disabled, disabledOptio
 function InfoBlock({ text }: { text: string }) { return <div className="info-block"><IconInfoCircle /><span>{text}</span></div>; }
 
 const encoderLabels: Record<string, string> = {
-  h264_nvenc: "H.264 显卡编码（NVIDIA）",
-  hevc_nvenc: "HEVC 显卡编码（NVIDIA）",
+  h264_nvenc: "H.264 / AVC 显卡编码（NVIDIA）",
+  hevc_nvenc: "H.265 / HEVC 显卡编码（NVIDIA）",
   av1_nvenc: "AV1 显卡编码（NVIDIA，需要 RTX 40 系或更新）",
-  h264_amf: "H.264 显卡编码（AMD AMF）",
-  hevc_amf: "HEVC 显卡编码（AMD AMF）",
+  h264_amf: "H.264 / AVC 显卡编码（AMD AMF）",
+  hevc_amf: "H.265 / HEVC 显卡编码（AMD AMF）",
   av1_amf: "AV1 显卡编码（AMD AMF，需要 RDNA 3 或更新）",
-  h264_qsv: "H.264 显卡编码（Intel QSV）",
-  hevc_qsv: "HEVC 显卡编码（Intel QSV）",
+  h264_qsv: "H.264 / AVC 显卡编码（Intel QSV）",
+  hevc_qsv: "H.265 / HEVC 显卡编码（Intel QSV）",
   av1_qsv: "AV1 显卡编码（Intel QSV，需要 Arc 或更新）",
-  libx264: "H.264 CPU 编码（x264）",
-  libx265: "HEVC CPU 编码（x265）",
+  libx264: "H.264 / AVC CPU 编码（x264）",
+  libx265: "H.265 / HEVC CPU 编码（x265）",
   libsvtav1: "AV1 CPU 编码（SVT-AV1，较快）",
   "libaom-av1": "AV1 CPU 编码（libaom，很慢）",
-  libvvenc: "H.266/VVC CPU 编码（VVenC，实验性，很慢）",
+  libvvenc: "H.266 / VVC CPU 编码（VVenC，实验性，很慢）",
   prores_aw: "ProRes 422 HQ",
 };
 const encoderOrder = ["h264_nvenc", "hevc_nvenc", "av1_nvenc", "h264_amf", "hevc_amf", "av1_amf", "h264_qsv", "hevc_qsv", "av1_qsv", "libx264", "libx265", "libsvtav1", "libaom-av1", "libvvenc", "prores_aw"];

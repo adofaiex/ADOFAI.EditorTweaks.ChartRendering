@@ -377,16 +377,9 @@ AudioRenderer 捕获结果
 - `BGcam`
 - `camobj`
 
-它保存旧 target：
+它记录每台当前相机原来的 target（`originalTargets`），然后把三台相机都指向同一个 `RenderTexture(width, height, 24, ARGB32)`。这里的 `width` 和 `height` 来自 `ChartRenderWidth`、`ChartRenderHeight`，并不依赖 `Screen.width` 和 `Screen.height`。
 
-- `oldBgStaticTarget`
-- `oldBgTarget`
-- `oldMainTarget`
-- `oldOverlayActive`
-- `oldQuadActive`
-- `oldQuadTexture`
-
-然后把三台相机都指向同一个 `RenderTexture(width, height, 24, ARGB32)`。这里的 `width` 和 `height` 来自 `ChartRenderWidth`、`ChartRenderHeight`，并不依赖 `Screen.width` 和 `Screen.height`。
+编辑器开始播放后会加载 `scnGame`，`scnGame.Play()` 会调用 `scrCamera.SetupRTCam(true)` 把这几台相机切到游戏自己的 RenderTexture。因此 `RequestFrame` 每帧检查 `scrCamera.instance` 的相机是否变化：变化时恢复旧相机的 target、绑定新相机并重新指向捕获纹理，场景切换（日志里的 `Camera capture rebound after a scene change.`）后不会再冻结在旧画面。
 
 为什么使用官方相机链：
 

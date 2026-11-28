@@ -21,6 +21,7 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
     {
         private const int RenderLogCount = 3;
         private const long PlayerLogLimitBytes = 8L * 1024 * 1024;
+        private const int MergedPlayerLogLimitChars = 4 * 1024 * 1024;
         private const int KeepExports = 5;
         private static readonly Regex TokenPattern = new Regex(@"(token|view|k)=[0-9a-fA-F]{24,}", RegexOptions.Compiled);
         private static readonly Regex OffsetPattern = new Regex(@"Player\.log offset at render start: (\d+)", RegexOptions.Compiled);
@@ -170,28 +171,82 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
 
             List<string> renderLogs = NewestRenderLogs(settings);
             long playerLogStart = EarliestOffset(renderLogs);
+            string guide = ReadGuide();
+            string playerLog = PlayerLogPath();
+            string playerLogText = ReadPlayerLog(playerLog, playerLogStart);
+            string previous = Path.Combine(Path.GetDirectoryName(playerLog) ?? string.Empty, "Player-prev.log");
+            bool hasPrevious = File.Exists(previous);
 
             using (FileStream file = new FileStream(zipPath, FileMode.CreateNew))
             using (ZipArchive zip = new ZipArchive(file, ZipArchiveMode.Create))
             {
-                AddText(zip, "00-先读我-日志分析指南.md", ReadGuide(), settings, accessToken);
+                // Everything is .txt: the big web AI chats reject .log and (except some) .md uploads.
+                AddText(zip, "00-先读我-日志分析指南.txt", guide, settings, accessToken);
                 AddText(zip, "01-系统与设置.txt", systemInfo, settings, accessToken);
                 for (int i = 0; i < renderLogs.Count; i++)
                 {
-                    AddText(zip, "02-渲染日志-" + (i + 1) + "-" + Path.GetFileName(renderLogs[i]), SafeRead(renderLogs[i], 0, long.MaxValue), settings, accessToken);
+                    AddText(zip, "02-渲染日志-" + (i + 1) + "-" + Path.GetFileName(renderLogs[i]) + ".txt",
+                        SafeRead(renderLogs[i], 0, long.MaxValue), settings, accessToken);
                 }
 
-                string playerLog = PlayerLogPath();
-                AddText(zip, "03-游戏日志-Player.log", ReadPlayerLog(playerLog, playerLogStart), settings, accessToken);
-                string previous = Path.Combine(Path.GetDirectoryName(playerLog) ?? string.Empty, "Player-prev.log");
-                if (File.Exists(previous))
+                AddText(zip, "03-游戏日志-Player.log.txt", playerLogText, settings, accessToken);
+                if (hasPrevious)
                 {
-                    AddText(zip, "04-上一次游戏的日志-Player-prev.log（崩溃时看这个）", ReadPlayerLog(previous, 0), settings, accessToken);
+                    AddText(zip, "04-上一次游戏的日志-Player-prev.log.txt", ReadPlayerLog(previous, 0), settings, accessToken);
                 }
+
+                AddText(zip, "05-诊断报告.txt", BuildReport(guide, systemInfo, renderLogs, playerLogText, hasPrevious), settings, accessToken);
             }
 
             PruneOldExports(directory);
             return zipPath;
+        }
+
+        // One plain-text file with everything a reader (or an AI chat) needs at hand. The previous
+        // session's Player.log is left out because it can be several MB; the merged report keeps the
+        // first 4 MB of the current game log.
+        private static string BuildReport(string guide, string systemInfo, List<string> renderLogs, string playerLogText, bool hasPrevious)
+        {
+            StringBuilder report = new StringBuilder();
+            report.AppendLine("=== AETC 诊断报告（合并文本版） ===");
+            report.AppendLine("生成时间: " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture));
+            report.AppendLine("这份文件把诊断包里对分析最有用的内容合并在了一起，可以直接上传给网页版 AI。");
+            report.AppendLine("单独文件：00 指南、01 系统与设置、02 渲染日志、03 游戏日志" + (hasPrevious ? "、04 上一次游戏日志" : "") + "。");
+            if (hasPrevious)
+            {
+                report.AppendLine("说明：04 上一次游戏的日志体积较大，没有合并；分析崩溃或闪退时请单独上传 04。");
+            }
+
+            report.AppendLine();
+            AppendSection(report, "日志分析指南", guide);
+            AppendSection(report, "系统与设置", systemInfo);
+            for (int i = 0; i < renderLogs.Count; i++)
+            {
+                AppendSection(report, "渲染日志 " + (i + 1) + ": " + Path.GetFileName(renderLogs[i]),
+                    SafeRead(renderLogs[i], 0, long.MaxValue));
+            }
+
+            AppendSection(report, "游戏日志 Player.log（从本次渲染开始）",
+                TruncateText(playerLogText, MergedPlayerLogLimitChars));
+            return report.ToString();
+        }
+
+        private static void AppendSection(StringBuilder report, string title, string text)
+        {
+            report.AppendLine("===== " + title + " =====");
+            report.AppendLine((text ?? string.Empty).TrimEnd());
+            report.AppendLine();
+        }
+
+        private static string TruncateText(string text, int limitChars)
+        {
+            if (string.IsNullOrEmpty(text) || text.Length <= limitChars)
+            {
+                return text ?? string.Empty;
+            }
+
+            return text.Substring(0, limitChars)
+                + "\n[... " + (text.Length - limitChars) + " characters omitted from the merged report; see 03-游戏日志-Player.log.txt ...]";
         }
 
         private static List<string> NewestRenderLogs(Settings settings)
