@@ -43,7 +43,16 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
 
         public void RequestFrame(IChartFrameCapture frameCapture, int index)
         {
-            pendingFrames.Enqueue(QueuedFrameOutput.Capture(frameCapture.RequestFrame(index)));
+            ChartPendingFrame? frame = frameCapture.RequestFrame(index);
+            if (frame == null)
+            {
+                // The capture has no camera to read (scene transition). Reuse the previous frame so
+                // the video stays in sync instead of writing a stale readback silently.
+                pendingFrames.Enqueue(QueuedFrameOutput.Repeat(index));
+                return;
+            }
+
+            pendingFrames.Enqueue(QueuedFrameOutput.Capture(frame));
             pendingGpuFrames++;
         }
 

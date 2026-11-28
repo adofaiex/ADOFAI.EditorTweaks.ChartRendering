@@ -53,7 +53,7 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
 
         public bool RequiresVerticalFlip => false;
 
-        public ChartPendingFrame RequestFrame(int index, int repeatCount = 1)
+        public ChartPendingFrame? RequestFrame(int index, int repeatCount = 1)
         {
             ThrowIfDisposed();
             if (Screen.width != Width || Screen.height != Height)

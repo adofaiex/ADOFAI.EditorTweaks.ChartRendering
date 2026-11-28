@@ -109,7 +109,7 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
 
         public bool RequiresVerticalFlip => true;
 
-        public ChartPendingFrame RequestFrame(int index, int repeatCount = 1)
+        public ChartPendingFrame? RequestFrame(int index, int repeatCount = 1)
         {
             ThrowIfDisposed();
             return new ChartPendingFrame(index, repeatCount, AsyncGPUReadback.Request(captureTarget, 0, readbackFormat), rowBytes, Height);

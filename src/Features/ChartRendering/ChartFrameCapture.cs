@@ -15,7 +15,7 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
 
         bool RequiresVerticalFlip { get; }
 
-        ChartPendingFrame RequestFrame(int index, int repeatCount = 1);
+        ChartPendingFrame? RequestFrame(int index, int repeatCount = 1);
     }
 
     internal static class ChartFrameCaptureFactory
@@ -100,6 +100,8 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
         private Texture? quadOriginalTexture;
         private readonly Dictionary<Camera, RenderTexture?> originalTargets = new Dictionary<Camera, RenderTexture?>();
         private bool disposed;
+        private bool cameraUnavailableLogged;
+        private bool hasRequestedFrame;
 
         public ChartCameraFrameCapture(int width, int height, string captureFormat, bool showPreview)
         {
@@ -127,6 +129,8 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
 
             if (!BindCameras(log: true))
             {
+                captureTarget.Release();
+                UnityEngine.Object.Destroy(captureTarget);
                 throw new InvalidOperationException("The chart camera chain is not available.");
             }
         }
@@ -184,11 +188,10 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
                 return;
             }
 
-            if (!originalTargets.ContainsKey(camera))
-            {
-                originalTargets[camera] = camera.targetTexture;
-            }
-
+            // The game may swap a camera's target for a new RenderTexture (scnGame.Play recreates
+            // camRT). Keep the newest game-owned target so Dispose restores that instead of the one
+            // saved when the capture was created.
+            originalTargets[camera] = camera.targetTexture;
             camera.targetTexture = captureTarget;
         }
 
@@ -264,13 +267,31 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
 
         public bool RequiresVerticalFlip => true;
 
-        public ChartPendingFrame RequestFrame(int index, int repeatCount = 1)
+        public ChartPendingFrame? RequestFrame(int index, int repeatCount = 1)
         {
-            if (!disposed)
+            if (disposed)
             {
-                BindCameras(log: false);
+                return null;
             }
 
+            if (!BindCameras(log: false))
+            {
+                if (!cameraUnavailableLogged)
+                {
+                    cameraUnavailableLogged = true;
+                    ChartRenderDiagnostics.Log("Camera capture: the camera chain is unavailable at frame "
+                        + index + "; the previous frame is repeated until it returns.");
+                }
+
+                // With no frame captured yet there is nothing to repeat; take a (blank) readback so
+                // the pipeline can start instead of throwing on a repeat.
+                return hasRequestedFrame
+                    ? null
+                    : new ChartPendingFrame(index, repeatCount, AsyncGPUReadback.Request(captureTarget, 0, readbackFormat), rowBytes, height);
+            }
+
+            cameraUnavailableLogged = false;
+            hasRequestedFrame = true;
             return new ChartPendingFrame(index, repeatCount, AsyncGPUReadback.Request(captureTarget, 0, readbackFormat), rowBytes, height);
         }
 
