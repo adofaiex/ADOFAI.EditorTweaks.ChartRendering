@@ -280,6 +280,7 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.WebUi
                 ["ChartRenderCompatKeyViewers"] = settings.ChartRenderCompatKeyViewers,
                 ["ChartRenderUseSelectedRange"] = settings.ChartRenderUseSelectedRange,
                 ["ChartRenderCustomMuxArgs"] = settings.ChartRenderCustomMuxArgs ?? string.Empty,
+                ["ChartRenderUserPresets"] = settings.ChartRenderUserPresets ?? string.Empty,
                 ["FfmpegCustomPath"] = settings.FfmpegCustomPath ?? string.Empty
             };
         }

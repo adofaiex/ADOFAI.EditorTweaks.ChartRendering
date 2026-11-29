@@ -93,6 +93,7 @@ export function createMockState(): WebUiState {
     ChartRenderCompatKeyViewers: true,
     ChartRenderUseSelectedRange: false,
     ChartRenderCustomMuxArgs: "",
+    ChartRenderUserPresets: "",
     ChartRenderVideoCodec: "h264",
     ChartRenderHardwareEncoder: "auto",
     ChartRenderHardwarePreset: "auto",

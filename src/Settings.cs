@@ -73,6 +73,9 @@ namespace ADOFAI.EditorTweaks.ChartRendering
         public bool ChartRenderAdvancedSettingsExpanded;
         public bool ChartRenderProfessionalSettingsExpanded;
         public string ChartRenderCustomMuxArgs = string.Empty;
+        // User-saved presets as JSON: [{"name":"...","changes":{...}}]. Kept by "reset to defaults"
+        // because they are the user's own saved data, not a preference.
+        public string ChartRenderUserPresets = string.Empty;
 
         public void OnGUI(UnityModManager.ModEntry modEntry) { WebUiSettingsView.Draw(this); }
         public void OnSaveGUI(UnityModManager.ModEntry modEntry) { Save(modEntry); }
@@ -135,6 +138,12 @@ namespace ADOFAI.EditorTweaks.ChartRendering
             ChartRenderWorkspaceDirectory = ChartRenderWorkspaceDirectory ?? string.Empty;
             ChartRenderExportDirectory = ChartRenderExportDirectory ?? string.Empty;
             ChartRenderCustomMuxArgs = ChartRenderCustomMuxArgs ?? string.Empty;
+            ChartRenderUserPresets = ChartRenderUserPresets ?? string.Empty;
+            if (ChartRenderUserPresets.Length > 64 * 1024)
+            {
+                // Do not let a broken or hostile settings update bloat Settings.xml.
+                ChartRenderUserPresets = string.Empty;
+            }
             FfmpegCustomPath = (FfmpegCustomPath ?? string.Empty).Trim().Trim('"');
             EncoderCapabilitiesCache = EncoderCapabilitiesCache ?? string.Empty;
         }

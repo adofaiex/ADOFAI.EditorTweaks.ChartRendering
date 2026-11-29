@@ -144,6 +144,71 @@ const SHARE_KEYS: Array<keyof SettingsState> = [
   "ChartRenderAudioSyncOffsetMs",
 ];
 
+const USER_PRESET_LIMIT = 20;
+const USER_PRESET_NAME_LIMIT = 40;
+
+interface UserPreset {
+  name: string;
+  changes: Partial<SettingsState>;
+}
+
+// A preset only carries render settings, same list as the share code. Paths, hotkeys, device data
+// and per-render toggles never travel with a preset.
+function pickShareSettings(source: Partial<SettingsState>): Partial<SettingsState> {
+  const changes: Partial<SettingsState> = {};
+  SHARE_KEYS.forEach((key) => {
+    if (key in source) {
+      (changes as Record<string, unknown>)[key] = source[key];
+    }
+  });
+  return changes;
+}
+
+function encodeShareSettings(source: Partial<SettingsState>): string {
+  const data: Record<string, unknown> = { v: 1 };
+  SHARE_KEYS.forEach((key) => {
+    if (key in source) {
+      data[key] = source[key];
+    }
+  });
+  return `AETC1:${btoa(unescape(encodeURIComponent(JSON.stringify(data))))}`;
+}
+
+function parseUserPresets(raw: string): UserPreset[] {
+  try {
+    const data: unknown = JSON.parse(raw || "[]");
+    if (!Array.isArray(data)) {
+      return [];
+    }
+
+    const presets: UserPreset[] = [];
+    for (const item of data) {
+      if (!item || typeof item !== "object") {
+        continue;
+      }
+
+      const record = item as Record<string, unknown>;
+      if (typeof record.name !== "string" || !record.changes || typeof record.changes !== "object") {
+        continue;
+      }
+
+      const name = record.name.trim().slice(0, USER_PRESET_NAME_LIMIT);
+      if (!name) {
+        continue;
+      }
+
+      presets.push({ name, changes: pickShareSettings(record.changes as Partial<SettingsState>) });
+      if (presets.length >= USER_PRESET_LIMIT) {
+        break;
+      }
+    }
+
+    return presets;
+  } catch {
+    return [];
+  }
+}
+
 const RENDER_PRESETS: Array<{ id: string; name: string; detail: string; changes: Partial<SettingsState> }> = [
   { id: "bili1080", name: "B 站 1080p60", detail: "1920×1080 · 60 · H.264 / AVC · 标准 · AAC 320k", changes: { ChartRenderWidth: 1920, ChartRenderHeight: 1080, ChartRenderFps: 60, ChartRenderVideoCodec: "h264", ChartRenderQualityTier: "standard", ChartRenderVideoFormat: "mp4", ChartRenderAudioFormat: "aac", ChartRenderConstantBitrate: false } },
   { id: "bili4k", name: "B 站 4K60", detail: "3840×2160 · 60 · H.265 / HEVC · 标准（B 站推荐 H.264 / AVC、H.265 / HEVC）", changes: { ChartRenderWidth: 3840, ChartRenderHeight: 2160, ChartRenderFps: 60, ChartRenderVideoCodec: "hevc", ChartRenderQualityTier: "standard", ChartRenderVideoFormat: "mp4", ChartRenderAudioFormat: "aac", ChartRenderConstantBitrate: false } },
@@ -949,7 +1014,9 @@ function ToolsPage({ state, onSettings, locked, demo, onAction, onOpenDocument }
   const [exporting, setExporting] = React.useState(false);
   const [importing, setImporting] = React.useState(false);
   const [importText, setImportText] = React.useState("");
+  const [presetName, setPresetName] = React.useState("");
   const ws = state.workspace;
+  const userPresets = parseUserPresets(state.settings.ChartRenderUserPresets);
   const exportDiagnostics = async () => {
     if (demo) {
       setExported({ file: "AETC-诊断包-20261122-183000.zip", bytes: 2.4 * 1024 * 1024 });
@@ -960,10 +1027,59 @@ function ToolsPage({ state, onSettings, locked, demo, onAction, onOpenDocument }
     setExporting(false);
     if (result?.file) setExported({ file: result.file, bytes: result.bytes });
   };
-  const shareCode = () => {
-    const data: Record<string, unknown> = { v: 1 };
-    SHARE_KEYS.forEach((key) => { data[key] = state.settings[key]; });
-    return `AETC1:${btoa(unescape(encodeURIComponent(JSON.stringify(data))))}`;
+  const shareCode = () => encodeShareSettings(state.settings);
+  const sharePreset = (name: string, changes: Partial<SettingsState>) => {
+    void copyText(encodeShareSettings(changes), "分享码", `已复制预设「${name}」的分享码`);
+  };
+  const describeChanges = (changes: Partial<SettingsState>) => {
+    const width = changes.ChartRenderWidth ?? state.settings.ChartRenderWidth;
+    const height = changes.ChartRenderHeight ?? state.settings.ChartRenderHeight;
+    const fps = changes.ChartRenderFps ?? state.settings.ChartRenderFps;
+    const codec = (changes.ChartRenderVideoCodec ?? state.settings.ChartRenderVideoCodec).toLowerCase();
+    const tier = changes.ChartRenderQualityTier ?? state.settings.ChartRenderQualityTier;
+    const codecText = labelFor("ChartRenderVideoCodec", codec).replace(/（.*）/, "");
+    const tierText = tier === "custom" ? "自定义画质" : `${TIERS.find((item) => item.id === tier)?.name ?? tier}档`;
+    return `${width}×${height} · ${fps} 帧/秒 · ${codecText} · ${tierText}`;
+  };
+  const applyPreset = (name: string, changes: Partial<SettingsState>) => {
+    onSettings(changes);
+    Message.success(`已应用预设：${name}`);
+  };
+  const savePreset = () => {
+    const name = presetName.trim().slice(0, USER_PRESET_NAME_LIMIT);
+    if (!name) {
+      Message.warning("先给预设起个名字");
+      return;
+    }
+
+    const next = [...userPresets];
+    const index = next.findIndex((preset) => preset.name === name);
+    if (index >= 0) {
+      if (!window.confirm(`已有同名预设「${name}」，覆盖它？`)) {
+        return;
+      }
+
+      next[index] = { name, changes: pickShareSettings(state.settings) };
+    } else {
+      if (next.length >= USER_PRESET_LIMIT) {
+        Message.warning(`最多保存 ${USER_PRESET_LIMIT} 个预设，先删掉一些。`);
+        return;
+      }
+
+      next.push({ name, changes: pickShareSettings(state.settings) });
+    }
+
+    onSettings({ ChartRenderUserPresets: JSON.stringify(next) });
+    setPresetName("");
+    Message.success(`已保存预设：${name}`);
+  };
+  const deletePreset = (name: string) => {
+    if (!window.confirm(`删除预设「${name}」？`)) {
+      return;
+    }
+
+    onSettings({ ChartRenderUserPresets: JSON.stringify(userPresets.filter((preset) => preset.name !== name)) });
+    Message.success(`已删除预设：${name}`);
   };
   const importCode = () => {
     try {
@@ -989,10 +1105,41 @@ function ToolsPage({ state, onSettings, locked, demo, onAction, onOpenDocument }
       <div className="tool-row"><IconStorage /><div><strong>工作区</strong><span>临时文件 {ws ? formatBytes(ws.tempBytes) : "—"}{ws && ws.tempFolders > 0 ? `（${ws.tempFolders} 个文件夹）` : ""} · 日志 {ws ? `${ws.logFiles} 份 ${formatBytes(ws.logBytes)}` : "—"}</span></div><Button className="secondary-button" disabled={locked || !ws || ws.tempFolders === 0} onClick={() => { if (window.confirm("清理本 Mod 的临时文件，包括诊断模式保留的文件？")) void onAction("/api/workspace/clean", undefined, "临时文件已清理"); }}>清理临时文件</Button></div>
     </Panel>
     <Panel title="预设与分享">
-      {RENDER_PRESETS.map((preset) => <div className="tool-row" key={preset.id}><IconSettings /><div><strong>{preset.name}</strong><span>{preset.detail}</span></div><Button className="secondary-button" disabled={locked} onClick={() => { onSettings(preset.changes); Message.success(`已应用预设：${preset.name}`); }}>应用</Button></div>)}
-      <div className="tool-row"><IconLink /><div><strong>分享设置</strong><span>只包含渲染设置，不含路径、快捷键和设备信息。</span></div><div className="button-row"><Button className="secondary-button" onClick={() => void copyText(shareCode(), "分享码", "分享码已复制")}>复制分享码</Button><Button className="secondary-button" disabled={locked} onClick={() => setImporting(true)}>导入</Button></div></div>
+      <div className="preset-group-title">内置预设</div>
+      {RENDER_PRESETS.map((preset) => (
+        <div className="tool-row" key={preset.id}>
+          <IconSettings />
+          <div><strong>{preset.name}</strong><span>{preset.detail}</span></div>
+          <div className="button-row">
+            <Button className="secondary-button" disabled={locked} onClick={() => applyPreset(preset.name, preset.changes)}>应用</Button>
+            <Button className="secondary-button" onClick={() => sharePreset(preset.name, preset.changes)}>分享</Button>
+          </div>
+        </div>
+      ))}
+      <div className="preset-group-title">我的预设</div>
+      {userPresets.length === 0 ? <div className="settings-note">还没有保存的预设。调好设置后，在下面起个名字保存。</div> : null}
+      {userPresets.map((preset) => (
+        <div className="tool-row" key={preset.name}>
+          <IconLink />
+          <div><strong>{preset.name}</strong><span>{describeChanges(preset.changes)}</span></div>
+          <div className="button-row">
+            <Button className="secondary-button" disabled={locked} onClick={() => applyPreset(preset.name, preset.changes)}>应用</Button>
+            <Button className="secondary-button" onClick={() => sharePreset(preset.name, preset.changes)}>分享</Button>
+            <Button className="danger-outline" disabled={locked} onClick={() => deletePreset(preset.name)}>删除</Button>
+          </div>
+        </div>
+      ))}
+      <div className="tool-row">
+        <IconCopy />
+        <div><strong>保存当前设置为预设</strong><span>保存分辨率、编码器、画质、捕获方式等；不含路径、快捷键和设备信息。</span></div>
+        <div className="button-row">
+          <input className="preset-name-input" value={presetName} maxLength={USER_PRESET_NAME_LIMIT} placeholder="预设名称" disabled={locked} onChange={(event) => setPresetName(event.target.value)} />
+          <Button className="primary-button" disabled={locked} onClick={savePreset}>保存</Button>
+        </div>
+      </div>
+      <div className="tool-row"><IconLink /><div><strong>分享当前设置</strong><span>只包含渲染设置，不含路径、快捷键和设备信息。</span></div><div className="button-row"><Button className="secondary-button" onClick={() => void copyText(shareCode(), "分享码", "分享码已复制")}>复制分享码</Button><Button className="secondary-button" disabled={locked} onClick={() => setImporting(true)}>导入</Button></div></div>
       {importing ? <div className="import-box"><textarea value={importText} onChange={(event) => setImportText(event.target.value)} placeholder="粘贴别人发给你的分享码（以 AETC1: 开头）" /><div className="button-row"><Button className="secondary-button" onClick={() => setImporting(false)}>取消</Button><Button className="primary-button" onClick={importCode}>导入</Button></div></div> : null}
-      <div className="tool-row"><IconUndo /><div><strong>恢复默认</strong><span>把所有设置恢复成默认值（已记住的设备不受影响）。</span></div><Button className="danger-outline" disabled={locked} onClick={() => { if (window.confirm("把所有设置恢复成默认值？")) void onAction("/api/settings/reset", undefined, "已恢复默认设置"); }}>恢复默认</Button></div>
+      <div className="tool-row"><IconUndo /><div><strong>恢复默认</strong><span>把所有设置恢复成默认值（已记住的设备和已保存的预设不受影响）。</span></div><Button className="danger-outline" disabled={locked} onClick={() => { if (window.confirm("把所有设置恢复成默认值？")) void onAction("/api/settings/reset", undefined, "已恢复默认设置"); }}>恢复默认</Button></div>
     </Panel>
     <Panel title="帮助">
       <div className="tool-row"><IconFile /><div><strong>使用手册</strong><span>在当前 Web 设置服务中打开。</span></div><Button className="secondary-button" onClick={() => onOpenDocument("/docs/manual")}>打开</Button></div>

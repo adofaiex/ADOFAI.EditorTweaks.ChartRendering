@@ -49,6 +49,7 @@ export interface SettingsState {
   ChartRenderCompatKeyViewers: boolean;
   ChartRenderUseSelectedRange: boolean;
   ChartRenderCustomMuxArgs: string;
+  ChartRenderUserPresets: string;
   ChartRenderVideoCodec: string;
   ChartRenderHardwareEncoder: string;
   ChartRenderHardwarePreset: string;

@@ -1063,6 +1063,7 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.WebUi
                     case "ChartRenderCompatKeyViewers": settings.ChartRenderCompatKeyViewers = GetBool(change.Value, settings.ChartRenderCompatKeyViewers); break;
                     case "ChartRenderUseSelectedRange": settings.ChartRenderUseSelectedRange = GetBool(change.Value, settings.ChartRenderUseSelectedRange); break;
                     case "ChartRenderCustomMuxArgs": settings.ChartRenderCustomMuxArgs = GetString(change.Value, settings.ChartRenderCustomMuxArgs); break;
+                    case "ChartRenderUserPresets": settings.ChartRenderUserPresets = GetString(change.Value, settings.ChartRenderUserPresets); break;
                     case "FfmpegCustomPath": settings.FfmpegCustomPath = GetString(change.Value, settings.FfmpegCustomPath); break;
                 }
             }
