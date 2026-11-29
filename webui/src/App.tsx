@@ -132,11 +132,14 @@ function applyContainerRules(current: SettingsState, requested: Partial<Settings
 }
 
 // Settings that a share code carries: render settings only, never paths, hotkeys or device data.
+// Per-render range selection and diagnostic mode stay local too: a preset should not change what
+// the recipient renders or switch on verbose logging.
 const SHARE_KEYS: Array<keyof SettingsState> = [
   "ChartRenderWidth", "ChartRenderHeight", "ChartRenderFps", "ChartRenderVideoFormat", "ChartRenderAudioFormat",
   "ChartRenderCompletionTailSeconds", "ChartRenderVideoCodec", "ChartRenderQualityTier", "ChartRenderDetailedEncoderSettings",
   "ChartRenderEncoderMode", "ChartRenderHardwareEncoder", "ChartRenderHardwarePreset", "ChartRenderCpuPreset",
-  "ChartRenderCrf", "ChartRenderBitrateMbps", "ChartRenderConstantBitrate", "ChartRenderCaptureSource",
+  "ChartRenderPreset", "ChartRenderCrf", "ChartRenderBitrateMbps", "ChartRenderConstantBitrate",
+  "ChartRenderCaptureSource", "ChartRenderCaptureFormat",
   "ChartRenderGameViewBackend", "ChartRenderShowHitJudgments", "ChartRenderPreviewMode", "ChartRenderCompatKeyViewers",
   "ChartRenderAudioSyncOffsetMs",
 ];
