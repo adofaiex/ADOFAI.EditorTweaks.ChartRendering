@@ -52,6 +52,7 @@ export interface SettingsState {
   ChartRenderCustomMuxArgs: string;
   ChartRenderUserPresets: string;
   ChartRenderHiddenPresets: string;
+  ChartRenderHardwareRateMode: string;
   ChartRenderVideoCodec: string;
   ChartRenderHardwareEncoder: string;
   ChartRenderHardwarePreset: string;
@@ -117,6 +118,7 @@ export interface WebUiState {
   settings: SettingsState;
   render: RenderState;
   encoders: EncoderState;
+  hardwareFallback?: { intelBeforeQvbr: boolean; qualityFailed: string[]; blocked: string[] };
   ffmpeg: FfmpegState;
   update: UpdateState;
   quality: QualityState;

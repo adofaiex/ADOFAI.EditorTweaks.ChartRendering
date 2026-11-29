@@ -401,7 +401,8 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
                     settings.ChartRenderCpuPreset,
                     settings.ChartRenderConstantBitrate,
                     settings.ChartRenderHardwareEncoder,
-                    settings.ChartRenderQualityTier);
+                    settings.ChartRenderQualityTier,
+                    settings.ChartRenderHardwareRateMode);
                 encoder.BeginVideo();
                 EncoderName = encoder.EncoderName;
                 BeginForcedVisualClock();
@@ -573,7 +574,7 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
             {
                 result.Success = false;
                 result.ErrorCode = ChartRenderErrorCode.RenderingFailed;
-                result.Message = failure.Message;
+                result.Message = ExplainHardwareFailure(encoder, failure.Message);
                 Cleanup(frameCapture, encoder, restoreEditor: false, deleteTemp: true);
                 Finish(onComplete, result);
                 yield break;
@@ -723,13 +724,29 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
             {
                 result.Success = false;
                 result.ErrorCode = ChartRenderErrorCode.RenderingFailed;
-                result.Message = backgroundFailure.Message;
+                result.Message = ExplainHardwareFailure(encoder, backgroundFailure.Message);
                 Cleanup(null, encoder, restoreEditor: false, deleteTemp: deleteTempOnFailure);
                 onDone(false);
                 yield break;
             }
 
             onDone(true);
+        }
+
+        // An AMD/Intel hardware encoder that dies mid-render is remembered for this graphics card so
+        // the next render steps down (quality mode -> VBR -> CPU); the player is told why first.
+        private static string ExplainHardwareFailure(FfmpegEncoder? encoder, string message)
+        {
+            if (encoder == null || !encoder.HardwareEncoderFailed
+                || !ChartRenderHardwareFallback.AppliesTo(encoder.EffectiveHardwareEncoder))
+            {
+                return message;
+            }
+
+            string mode = encoder.HardwareRateMode == ChartRenderHardwareFallback.ModeQuality
+                ? ChartRenderHardwareFallback.ModeQuality
+                : ChartRenderHardwareFallback.ModeVbr;
+            return ChartRenderHardwareFallback.RecordFailure(encoder.EffectiveHardwareEncoder, mode) + "\n" + message;
         }
 
         private void Finish(Action<ChartRenderResult> onComplete, ChartRenderResult result)

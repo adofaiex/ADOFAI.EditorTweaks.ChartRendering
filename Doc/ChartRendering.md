@@ -561,12 +561,26 @@ temp_video.mp4 | temp_video.mov
 | 编码器 | 有上限的档位 | 近似无损 |
 | --- | --- | --- |
 | NVENC H.264 / HEVC / AV1 | `-rc vbr -cq <q> -b:v 0 -maxrate <0.9×上限> -bufsize <2×>` | `-rc constqp -qp <q>`（AV1 为 q×4，0–255 刻度） |
-| AMD AMF | `-rc qvbr -qvbr_quality_level <q> -b:v <0.6×上限> -maxrate/-bufsize` | `-rc qvbr` |
-| Intel QSV | `-global_quality <q> -b:v <0.6×上限> -maxrate/-bufsize`（驱动支持时为 QVBR，否则 VBR） | ICQ |
+| AMD AMF（按画质） | `-rc qvbr -qvbr_quality_level <q> -b:v <0.6×上限> -maxrate/-bufsize` | `-rc qvbr` |
+| AMD AMF（普通码率） | `-rc vbr_peak -b:v <0.6×上限> -maxrate <0.9×上限> -bufsize <2×>` | `-rc vbr_peak -b:v <高质量档上限>` |
+| Intel QSV（按画质） | `-global_quality <q> -b:v <0.6×上限> -maxrate/-bufsize`（QVBR） | ICQ |
+| Intel QSV（普通码率） | `-b:v <0.6×上限> -maxrate <0.9×上限> -bufsize <2×>` | `-b:v <高质量档上限>` |
 | libx264 / libx265 | `-crf <q> -maxrate <0.9×上限> -bufsize <2×>` | `-crf <q>` |
 | libsvtav1 | `-crf <q> -svtav1-params mbr=<上限 kbps>` | `-crf <q>` |
 | libaom-av1 | `-crf <q> -b:v <0.5×上限>`（libaom 把它当宽松的平均目标） | `-crf <q> -b:v 0` |
 | libvvenc | `-b:v <0.6×上限>`（没有带上限的画质模式） | `-qp <q>` |
+
+### AMD / Intel 的码率模式和失败回退
+
+AMF / QSV 的“按画质”模式（有上限时是 QVBR，无上限时是 ICQ / QVBR）在真实硬件上没有完整验证。Intel 的 QVBR 从第 6 代核显（Skylake）才有；第 4 代 HD 4400（驱动停在 2015 年）初始化时不报错，跑几百到几千帧后报 `[h264_qsv] Invalid FrameType:0`，退出码 `-1094995529`（1.1.2 实际诊断包）。
+
+`ChartRenderHardwareFallback` 处理这件事：
+
+- 设置 `ChartRenderHardwareRateMode`：`auto`（默认）/ `quality` / `vbr`。属于本机设置，像诊断模式一样从 `Main.Settings` 复制进渲染设置，不进公共 API、分享码和预设。
+- `auto`：这块显卡上“按画质”出过错 → VBR；QSV 且显卡名早于第 6 代 → VBR；否则按画质。第 6 代起的名字是 `HD Graphics 5xx/6xx`（三位数）、`UHD`、`Iris Plus`、`Iris Pro 5xx`、`Iris Xe`、`Arc`；四位数（HD 4400、HD 5500、Iris Pro 5200）、HD 2000–4000、`HD Graphics Family` 和不认识的名字都算老的。
+- 渲染中途视频进程出错，且 stderr 里有 `<编码器> @` 前缀（说明是编码器自己报错，不是磁盘满之类）时，按“显卡厂商/名称 + 编码器 + 模式”记进 `ChartRenderHardwareFailures`：按画质失败 → 下次用 VBR；VBR 也失败 → 这个编码器在本机被跳过，自动模式改用下一个或 CPU。错误信息开头会说明原因。
+- Unity 拿不到驱动版本，所以失败记录不会随驱动更新自动失效；总览页“重新检测”会清空它。“恢复默认”不清空（它记录的是这台电脑的情况）。
+- NVENC 已实测，不参与。
 
 编码器的实际限制取上限的 90%：同一段噪点画面上 NVENC 和 x264 会超出 `-maxrate` 9–10%，取 90% 后实测 x264 23.6 / NVENC 24.2 Mbps（上限 24）。libaom 超得更多，所以只给 50%。AMD / Intel 的参数在真实硬件上还没验证。
 

@@ -95,6 +95,7 @@ export function createMockState(): WebUiState {
     ChartRenderCustomMuxArgs: "",
     ChartRenderUserPresets: "",
     ChartRenderHiddenPresets: "",
+    ChartRenderHardwareRateMode: "auto",
     ChartRenderVideoCodec: "h264",
     ChartRenderHardwareEncoder: "auto",
     ChartRenderHardwarePreset: "auto",
@@ -117,6 +118,7 @@ export function createMockState(): WebUiState {
     })),
     patchSummary: { active: 2, total: 2, registrationError: false },
     settings,
+    hardwareFallback: { intelBeforeQvbr: false, qualityFailed: [], blocked: [] },
     encoders: {
       status: "ready",
       detectedAt: "2026-11-10 20:00",

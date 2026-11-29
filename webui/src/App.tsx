@@ -636,7 +636,7 @@ function RenderPage({ state, offline, viewer, demo, onSettings, onNavigate, onSt
   const percent = Math.round(Math.max(0, Math.min(1, progress.value)) * 1000) / 10;
   const terminal = getRenderResult(state.render);
   const settings = state.settings;
-  const predicted = predictEncoder(settings, state.encoders);
+  const predicted = predictEncoder(settings, state.encoders, state.hardwareFallback?.blocked);
   const estimate = estimateSize(state);
   const projected = projectedSize(state);
   const seconds = renderSeconds(state);
@@ -813,7 +813,7 @@ function QualityPage({ state, onSettings, locked }: { state: WebUiState; onSetti
   const isProRes = codec === "prores";
   const isVvc = codec === "vvc";
   const tier = normalizedTier(s);
-  const predicted = predictEncoder(s, state.encoders);
+  const predicted = predictEncoder(s, state.encoders, state.hardwareFallback?.blocked);
   const family = encoderFamily(predicted);
   const qLabel = family ? QUALITY_LABEL[family] : "—";
   const detailed = s.ChartRenderDetailedEncoderSettings;
@@ -841,7 +841,13 @@ function QualityPage({ state, onSettings, locked }: { state: WebUiState; onSetti
     ? (state.encoders.status === "detecting" ? "正在检测这台电脑能用的编码器…" : "还没有编码器检测结果。")
     : predicted === "none"
       ? `这台电脑没有可用的 ${isVvc ? "H.266 / VVC" : "AV1"} 编码器，渲染会失败，请换一种格式。`
-      : `这台电脑将使用：${encoderLabels[predicted] ?? predicted}${fellBack ? "。没有可用的显卡编码器，改用 CPU（较慢）" : ""}。`;
+      : `这台电脑将使用：${encoderLabels[predicted] ?? predicted}${fellBack ? ((state.hardwareFallback?.blocked.length ?? 0) > 0 ? "。显卡编码在这台电脑上中途出错过，改用 CPU（较慢）；更新显卡驱动后可以在总览页“重新检测”再试" : "。没有可用的显卡编码器，改用 CPU（较慢）") : ""}。`;
+  // AMD / Intel: quality-targeted (QVBR / ICQ) or plain VBR. "auto" mirrors ChartRenderHardwareFallback.ResolveMode.
+  const hwFallback = state.hardwareFallback ?? { intelBeforeQvbr: false, qualityFailed: [], blocked: [] };
+  const rateMode = (s.ChartRenderHardwareRateMode || "auto").toLowerCase();
+  const qvbrFailed = predicted != null && hwFallback.qualityFailed.includes(predicted);
+  const oldIntel = family === "qsv" && hwFallback.intelBeforeQvbr;
+  const autoRate = qvbrFailed || oldIntel ? "VBR" : "QVBR";
   const custom = tier === "custom";
   const tierValue = (id: string) => tierQuality(state, family, id);
   const setDetailed = (value: boolean) => onSettings(value
@@ -893,6 +899,12 @@ function QualityPage({ state, onSettings, locked }: { state: WebUiState; onSetti
           <ChipSetting label="硬件编码器" value={s.ChartRenderHardwareEncoder.toLowerCase()} options={[["auto", "自动"], ["nvidia", "NVIDIA"], ["amd", "AMD"], ["intel", "Intel"]]} disabledOptions={disabledVendors} onChange={(value) => onSettings({ ChartRenderHardwareEncoder: value })} disabled={locked} />
           <ChipSetting label="编码速度" description="越往右越慢，同样大小下画质越好" value={hwAuto ? "auto" : hwPreset} options={[["auto", `${autoLabel}（${autoSpeed.hardware}）`], ...HW_PRESETS]} onChange={(value) => onSettings({ ChartRenderHardwarePreset: value })} disabled={locked} />
           {family === "amf" || family === "qsv" ? <div className="settings-note">AMD / Intel 会把 p1–p7 换算成各自的速度档位。</div> : null}
+          {(family === "amf" || family === "qsv") && !s.ChartRenderConstantBitrate ? <>
+            <ChipSetting label="码率模式（AMD / Intel）" description="按画质：画面简单时文件更小；普通码率：老显卡也稳定" value={rateMode} options={[["auto", `自动（${autoRate}）`], ["quality", "按画质（QVBR）"], ["vbr", "普通码率（VBR）"]]} onChange={(value) => onSettings({ ChartRenderHardwareRateMode: value })} disabled={locked} />
+            {qvbrFailed ? <div className={`settings-note${rateMode === "quality" ? " warning-note" : ""}`}>这台电脑上 QVBR 曾在渲染中途出错，不建议使用。{rateMode === "auto" ? "“自动”已改用普通码率。" : ""}更新显卡驱动后，可以在总览页“重新检测”再试。</div>
+              : oldIntel ? <div className={`settings-note${rateMode === "quality" ? " warning-note" : ""}`}>这块 Intel 核显早于第 6 代，不完整支持 QVBR，渲染可能中途失败。{rateMode === "auto" ? "“自动”会使用普通码率。" : "建议改回“自动”或“普通码率”。"}</div>
+              : null}
+          </> : null}
         </> : null}
         {(device === "cpu" || fellBack) && !isProRes ? <>
           <ChipSetting label={device === "cpu" ? "编码速度" : "CPU 编码速度"} description="越往右越慢，同样大小下画质越好" value={cpuAuto ? "auto" : cpuPreset} options={[["auto", `${isVvc ? "自动" : autoLabel}（${isVvc ? "faster" : autoSpeed.cpu}）`] as [string, string], ...(isVvc ? ["faster", "fast", "medium", "slow", "slower"] : CPU_PRESETS).map((p) => [p, p] as [string, string])]} onChange={(value) => onSettings({ ChartRenderCpuPreset: value })} disabled={locked} />
@@ -1449,8 +1461,10 @@ function hardwareSuffix(vendor: string): string {
 
 // The encoder FfmpegEncoder will pick for these settings on this computer (same order of fallbacks),
 // or null when nothing is detected yet. "none" when no AV1/VVC encoder works at all.
-function predictEncoder(settings: SettingsState, encoders: EncoderState): string | null {
-  const results = encoders.results;
+// blocked: AMD/Intel encoders that failed mid-render on this PC even with plain VBR; the mod skips them.
+function predictEncoder(settings: SettingsState, encoders: EncoderState, blocked: string[] = []): string | null {
+  const results: Record<string, boolean> = { ...encoders.results };
+  for (const name of blocked) results[name] = false;
   if (Object.keys(results).length === 0) return null;
   const mode = settings.ChartRenderEncoderMode.toLowerCase();
   const forceCpu = mode === "cpu-compatibility";

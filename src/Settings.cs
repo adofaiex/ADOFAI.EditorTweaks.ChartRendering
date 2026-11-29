@@ -78,6 +78,11 @@ namespace ADOFAI.EditorTweaks.ChartRendering
         public string ChartRenderUserPresets = string.Empty;
         // Built-in preset ids the user hid. Empty means every built-in preset is visible.
         public string ChartRenderHiddenPresets = string.Empty;
+        // AMD / Intel rate control: auto, quality (QVBR / ICQ) or vbr. See ChartRenderHardwareFallback.
+        public string ChartRenderHardwareRateMode = "auto";
+        // Hardware encoders that failed mid-render on this PC, one "gpu|encoder|mode" per line. Kept
+        // by "reset to defaults" (it records what this hardware can do); "re-detect encoders" clears it.
+        public string ChartRenderHardwareFailures = string.Empty;
 
         public void OnGUI(UnityModManager.ModEntry modEntry) { WebUiSettingsView.Draw(this); }
         public void OnSaveGUI(UnityModManager.ModEntry modEntry) { Save(modEntry); }
@@ -154,6 +159,12 @@ namespace ADOFAI.EditorTweaks.ChartRendering
             }
             FfmpegCustomPath = (FfmpegCustomPath ?? string.Empty).Trim().Trim('"');
             EncoderCapabilitiesCache = EncoderCapabilitiesCache ?? string.Empty;
+            ChartRenderHardwareRateMode = Features.ChartRendering.ChartRenderHardwareFallback.NormalizeMode(ChartRenderHardwareRateMode);
+            ChartRenderHardwareFailures = ChartRenderHardwareFailures ?? string.Empty;
+            if (ChartRenderHardwareFailures.Length > 8192)
+            {
+                ChartRenderHardwareFailures = string.Empty;
+            }
         }
 
         public void ResetAllDefaults(UnityModManager.ModEntry modEntry)
@@ -197,6 +208,7 @@ namespace ADOFAI.EditorTweaks.ChartRendering
             ChartRenderProfessionalSettingsExpanded = false;
             ChartRenderCustomMuxArgs = string.Empty;
             ChartRenderHiddenPresets = string.Empty;
+            ChartRenderHardwareRateMode = "auto";
             Normalize();
         }
 
