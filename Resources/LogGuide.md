@@ -57,6 +57,7 @@
 | 合成失败，提示空间不足 | `FFmpeg audio mux failed with exit code -28`、`No space left on device` | 硬盘满了。成片加临时文件大约需要两倍成片大小的空间。清理硬盘，或降一档画质 |
 | 合成失败，其他退出码 | `FFmpeg audio mux failed with exit code`，后面跟着 FFmpeg 的报错原文 | 看报错原文；常见原因：自定义合成参数写错、容器和音频格式不兼容（MOV 不能装 FLAC，会自动改成 ALAC） |
 | 视频编码失败 | `FFmpeg video process is not running`、`FFmpeg writer failed` + stderr | 显卡编码器启动失败或驱动问题。到“画质与编码”改用 CPU 编码，并在总览页“重新检测” |
+| 渲染一会儿后编码失败（核显） | stderr 里 `[h264_qsv] Invalid FrameType:0`、`Error submitting video frame`，退出码 `-1094995529` | 核显（QSV）的“按质量”码控在较老的 Intel 核显上支持不完整：开始能编，几百到几千帧后编码器报错退出。`-1094995529` 是 FFmpeg 的“Invalid data found”，不是内存或显存不足，也和谱面无关。看 `FFmpeg video args:` 里有没有 `-global_quality`，有就说明用的是这种模式。<br>处理顺序：① 到“画质与编码”打开**恒定比特率**，手动 8–12 Mbps；② 挡位试 P4，仍失败试 P1；③ 还失败就改用 CPU 编码（720p 30 左右）。每次失败后**重启游戏**再试，编码器会话出错后同一次启动里重试通常还是会挂 |
 | AV1 很慢 | `hardwareEncoder=cpu` 且 `codec=av1` | 显卡不支持 AV1 编码（需要 RTX 40 / RDNA 3 / Intel Arc），用的是 CPU，属于正常 |
 | 视频体积很大 | `rate=`：`tier lossless uncapped`、`crf N`（自定义且码率为 0）、`cbr` | 近似无损和自定义 CRF 没有上限。改用“标准”档 |
 | 体积超过预期 | `Output size: ... (P% of the C Mbps cap)` | P 接近 100% 说明画面很复杂（粒子多），已经被上限兜住；想更小就降一档 |
@@ -65,6 +66,8 @@
 | 动画速度在视频里过快 | Player.log 里补丁组 `RenderVisualTime` 失败 | 游戏更新导致动画速度修正失效，需要更新 Mod |
 | 渲染画面里有多余的东西或缺东西 | `Offscreen capture took canvas 名字 (mode=...)` | 离屏渲染接管了哪些界面。缺东西时试试“最终屏幕捕获”对照 |
 | GPU 回读警告 | `Pending GPU readbacks were slow or failed` | 偶尔出现无害；频繁出现说明显卡负载过高 |
+
+> 老 Intel 核显（第四代，如 HD 4400 / HD 4600）的最后驱动停在 2015 年（`15.40.7.64.4279` 等），Windows 10 上通常装不了更新的版本，不用把时间花在更新驱动上。这类机器直接用 CPU 编码，或者 720p + 30 帧更稳。
 
 ## 五、按键显示 Mod（JRP / JKV / Quartz）
 
