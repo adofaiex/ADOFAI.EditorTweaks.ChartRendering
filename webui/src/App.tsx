@@ -49,9 +49,10 @@ const navEntries: NavEntry[] = [
   { key: "output", label: "输出", description: "分辨率、帧率、格式、目录", icon: <IconImage /> },
   { key: "quality", label: "画质与编码", description: "画质档位、编码器", icon: <IconCode /> },
   { key: "capture", label: "画面与音频", description: "捕获方式、按键显示、音频", icon: <IconSound /> },
+  { key: "presets", label: "预设", description: "保存、应用、分享配置", icon: <IconSettings /> },
   { group: "其他" },
   { key: "connect", label: "网页与连接", description: "快捷键、平板访问", icon: <IconMobile /> },
-  { key: "tools", label: "工具与诊断", description: "导出日志、清理、预设", icon: <IconTool /> },
+  { key: "tools", label: "工具与诊断", description: "导出日志、清理空间", icon: <IconTool /> },
 ];
 
 const pageTitles: Record<PageKey, [string, string]> = {
@@ -60,8 +61,9 @@ const pageTitles: Record<PageKey, [string, string]> = {
   output: ["输出", "视频的尺寸、帧率、文件格式和保存位置。"],
   quality: ["画质与编码", "选一个画质档位就够了；想细调再打开“详细编码设置”。"],
   capture: ["画面与音频", "录什么画面、按键显示 Mod、音频同步。"],
+  presets: ["预设", "保存、应用和分享常用的渲染配置。"],
   connect: ["网页与连接", "怎么打开这个页面，以及用手机 / 平板看进度。"],
-  tools: ["工具与诊断", "遇到问题、清理空间、预设与分享。"],
+  tools: ["工具与诊断", "遇到问题、清理空间。"],
 };
 
 const patchDescriptions: Record<string, string> = {
@@ -204,6 +206,19 @@ function parseUserPresets(raw: string): UserPreset[] {
     }
 
     return presets;
+  } catch {
+    return [];
+  }
+}
+
+function parseHiddenPresets(raw: string): string[] {
+  try {
+    const data: unknown = JSON.parse(raw || "[]");
+    if (!Array.isArray(data)) {
+      return [];
+    }
+
+    return data.filter((item): item is string => typeof item === "string").slice(0, 100);
   } catch {
     return [];
   }
@@ -474,6 +489,7 @@ function App() {
             {visiblePage === "output" ? <OutputPage {...pageProps} demo={demoMode} onAction={runAction} /> : null}
             {visiblePage === "quality" ? <QualityPage {...pageProps} /> : null}
             {visiblePage === "capture" ? <CapturePage {...pageProps} /> : null}
+            {visiblePage === "presets" ? <PresetsPage {...pageProps} /> : null}
             {visiblePage === "connect" ? <ConnectPage {...pageProps} demo={demoMode} onAction={runAction} /> : null}
             {visiblePage === "tools" ? <ToolsPage {...pageProps} demo={demoMode} onAction={runAction} onOpenDocument={openDocument} /> : null}
           </>}
@@ -1009,25 +1025,14 @@ function ConnectPage({ state, onSettings, demo, onAction }: { state: WebUiState;
 // ---------------------------------------------------------------------------------------------
 // Tools & diagnostics
 
-function ToolsPage({ state, onSettings, locked, demo, onAction, onOpenDocument }: { state: WebUiState; onSettings: SettingsHandler; locked: boolean; demo: boolean; onAction: <T extends object>(path: string, body?: unknown, success?: string) => Promise<T | null>; onOpenDocument: (path: string) => void }) {
-  const [exported, setExported] = React.useState<{ file: string; bytes: number } | null>(null);
-  const [exporting, setExporting] = React.useState(false);
+function PresetsPage({ state, onSettings, locked }: { state: WebUiState; onSettings: SettingsHandler; locked: boolean }) {
   const [importing, setImporting] = React.useState(false);
   const [importText, setImportText] = React.useState("");
   const [presetName, setPresetName] = React.useState("");
-  const ws = state.workspace;
   const userPresets = parseUserPresets(state.settings.ChartRenderUserPresets);
-  const exportDiagnostics = async () => {
-    if (demo) {
-      setExported({ file: "AETC-诊断包-20261122-183000.zip", bytes: 2.4 * 1024 * 1024 });
-      return;
-    }
-    setExporting(true);
-    const result = await onAction<{ file: string; bytes: number }>("/api/diagnostics/export", undefined, "诊断包已导出");
-    setExporting(false);
-    if (result?.file) setExported({ file: result.file, bytes: result.bytes });
-  };
-  const shareCode = () => encodeShareSettings(state.settings);
+  const hiddenBuiltIns = parseHiddenPresets(state.settings.ChartRenderHiddenPresets);
+  const builtInPresets = RENDER_PRESETS.filter((preset) => !hiddenBuiltIns.includes(preset.id));
+
   const sharePreset = (name: string, changes: Partial<SettingsState>) => {
     void copyText(encodeShareSettings(changes), "分享码", `已复制预设「${name}」的分享码`);
   };
@@ -1081,6 +1086,18 @@ function ToolsPage({ state, onSettings, locked, demo, onAction, onOpenDocument }
     onSettings({ ChartRenderUserPresets: JSON.stringify(userPresets.filter((preset) => preset.name !== name)) });
     Message.success(`已删除预设：${name}`);
   };
+  const hideBuiltIn = (preset: { id: string; name: string }) => {
+    if (hiddenBuiltIns.includes(preset.id)) {
+      return;
+    }
+
+    onSettings({ ChartRenderHiddenPresets: JSON.stringify([...hiddenBuiltIns, preset.id]) });
+    Message.success(`已隐藏内置预设：${preset.name}`);
+  };
+  const restoreBuiltIns = () => {
+    onSettings({ ChartRenderHiddenPresets: "[]" });
+    Message.success("已恢复内置预设");
+  };
   const importCode = () => {
     try {
       const raw = importText.trim();
@@ -1095,28 +1112,24 @@ function ToolsPage({ state, onSettings, locked, demo, onAction, onOpenDocument }
       Message.error(`导入失败：${error instanceof Error ? error.message : "格式不对"}`);
     }
   };
+
   return <>
-    <Panel title="遇到问题">
-      <div className="tool-row"><IconExport /><div><strong>导出诊断包</strong><span>打包最近的渲染日志、游戏日志、电脑和编码器信息、日志分析指南。日志都存成 .txt（网页版 AI 一般不支持 .log），也可以直接传合并好的「05-诊断报告.txt」；令牌和用户名已去掉。</span></div><Button className="primary-button" loading={exporting} onClick={exportDiagnostics}>导出</Button></div>
-      {exported ? <div className="info-block"><IconCheckCircle /><span>已导出 {exported.file}（{formatBytes(exported.bytes)}）。可以直接发给 AI：优先传包里的「05-诊断报告.txt」，并说一句“请按里面的《日志分析指南》分析问题”。<span className="button-row">{demo ? null : <a className="link-button" href={diagnosticsDownloadUrl(exported.file)}>下载到这台设备</a>}<button type="button" className="link-button" onClick={() => demo ? Message.info("演示状态：会打开诊断包所在文件夹。") : onAction("/api/folders/open", { target: "diagnostics" }, "")}>打开所在文件夹</button></span></span></div> : null}
-      <SettingSwitch label="诊断模式" description="日志记录得更详细，渲染完保留临时文件方便检查。排查问题时再打开，平时关着。" value={state.settings.ChartRenderDiagnosticMode} onChange={(value) => onSettings({ ChartRenderDiagnosticMode: value })} disabled={locked} />
-    </Panel>
-    <Panel title="空间">
-      <div className="tool-row"><IconStorage /><div><strong>工作区</strong><span>临时文件 {ws ? formatBytes(ws.tempBytes) : "—"}{ws && ws.tempFolders > 0 ? `（${ws.tempFolders} 个文件夹）` : ""} · 日志 {ws ? `${ws.logFiles} 份 ${formatBytes(ws.logBytes)}` : "—"}</span></div><Button className="secondary-button" disabled={locked || !ws || ws.tempFolders === 0} onClick={() => { if (window.confirm("清理本 Mod 的临时文件，包括诊断模式保留的文件？")) void onAction("/api/workspace/clean", undefined, "临时文件已清理"); }}>清理临时文件</Button></div>
-    </Panel>
-    <Panel title="预设与分享">
-      <div className="preset-group-title">内置预设</div>
-      {RENDER_PRESETS.map((preset) => (
+    <Panel title="内置预设" hint="随版本更新，不能删除；可以隐藏，之后在这里恢复。">
+      {builtInPresets.length === 0 ? <div className="settings-note">内置预设已全部隐藏。</div> : null}
+      {builtInPresets.map((preset) => (
         <div className="tool-row" key={preset.id}>
           <IconSettings />
           <div><strong>{preset.name}</strong><span>{preset.detail}</span></div>
           <div className="button-row">
             <Button className="secondary-button" disabled={locked} onClick={() => applyPreset(preset.name, preset.changes)}>应用</Button>
             <Button className="secondary-button" onClick={() => sharePreset(preset.name, preset.changes)}>分享</Button>
+            <Button className="secondary-button" disabled={locked} onClick={() => hideBuiltIn(preset)}>隐藏</Button>
           </div>
         </div>
       ))}
-      <div className="preset-group-title">我的预设</div>
+      {hiddenBuiltIns.length > 0 ? <div className="tool-row"><IconUndo /><div><strong>恢复内置预设</strong><span>已隐藏 {hiddenBuiltIns.length} 个。</span></div><Button className="secondary-button" disabled={locked} onClick={restoreBuiltIns}>恢复</Button></div> : null}
+    </Panel>
+    <Panel title="我的预设" hint={`最多 ${USER_PRESET_LIMIT} 个，只含渲染设置。`}>
       {userPresets.length === 0 ? <div className="settings-note">还没有保存的预设。调好设置后，在下面起个名字保存。</div> : null}
       {userPresets.map((preset) => (
         <div className="tool-row" key={preset.name}>
@@ -1137,8 +1150,38 @@ function ToolsPage({ state, onSettings, locked, demo, onAction, onOpenDocument }
           <Button className="primary-button" disabled={locked} onClick={savePreset}>保存</Button>
         </div>
       </div>
-      <div className="tool-row"><IconLink /><div><strong>分享当前设置</strong><span>只包含渲染设置，不含路径、快捷键和设备信息。</span></div><div className="button-row"><Button className="secondary-button" onClick={() => void copyText(shareCode(), "分享码", "分享码已复制")}>复制分享码</Button><Button className="secondary-button" disabled={locked} onClick={() => setImporting(true)}>导入</Button></div></div>
+    </Panel>
+    <Panel title="分享与导入">
+      <div className="tool-row"><IconLink /><div><strong>分享当前设置</strong><span>只包含渲染设置，不含路径、快捷键和设备信息。</span></div><div className="button-row"><Button className="secondary-button" onClick={() => void copyText(encodeShareSettings(state.settings), "分享码", "分享码已复制")}>复制分享码</Button><Button className="secondary-button" disabled={locked} onClick={() => setImporting(true)}>导入</Button></div></div>
       {importing ? <div className="import-box"><textarea value={importText} onChange={(event) => setImportText(event.target.value)} placeholder="粘贴别人发给你的分享码（以 AETC1: 开头）" /><div className="button-row"><Button className="secondary-button" onClick={() => setImporting(false)}>取消</Button><Button className="primary-button" onClick={importCode}>导入</Button></div></div> : null}
+    </Panel>
+  </>;
+}
+
+function ToolsPage({ state, onSettings, locked, demo, onAction, onOpenDocument }: { state: WebUiState; onSettings: SettingsHandler; locked: boolean; demo: boolean; onAction: <T extends object>(path: string, body?: unknown, success?: string) => Promise<T | null>; onOpenDocument: (path: string) => void }) {
+  const [exported, setExported] = React.useState<{ file: string; bytes: number } | null>(null);
+  const [exporting, setExporting] = React.useState(false);
+  const ws = state.workspace;
+  const exportDiagnostics = async () => {
+    if (demo) {
+      setExported({ file: "AETC-诊断包-20261122-183000.zip", bytes: 2.4 * 1024 * 1024 });
+      return;
+    }
+    setExporting(true);
+    const result = await onAction<{ file: string; bytes: number }>("/api/diagnostics/export", undefined, "诊断包已导出");
+    setExporting(false);
+    if (result?.file) setExported({ file: result.file, bytes: result.bytes });
+  };
+  return <>
+    <Panel title="遇到问题">
+      <div className="tool-row"><IconExport /><div><strong>导出诊断包</strong><span>打包最近的渲染日志、游戏日志、电脑和编码器信息、日志分析指南。日志都存成 .txt（网页版 AI 一般不支持 .log），也可以直接传合并好的「05-诊断报告.txt」；令牌和用户名已去掉。</span></div><Button className="primary-button" loading={exporting} onClick={exportDiagnostics}>导出</Button></div>
+      {exported ? <div className="info-block"><IconCheckCircle /><span>已导出 {exported.file}（{formatBytes(exported.bytes)}）。可以直接发给 AI：优先传包里的「05-诊断报告.txt」，并说一句“请按里面的《日志分析指南》分析问题”。<span className="button-row">{demo ? null : <a className="link-button" href={diagnosticsDownloadUrl(exported.file)}>下载到这台设备</a>}<button type="button" className="link-button" onClick={() => demo ? Message.info("演示状态：会打开诊断包所在文件夹。") : onAction("/api/folders/open", { target: "diagnostics" }, "")}>打开所在文件夹</button></span></span></div> : null}
+      <SettingSwitch label="诊断模式" description="日志记录得更详细，渲染完保留临时文件方便检查。排查问题时再打开，平时关着。" value={state.settings.ChartRenderDiagnosticMode} onChange={(value) => onSettings({ ChartRenderDiagnosticMode: value })} disabled={locked} />
+    </Panel>
+    <Panel title="空间">
+      <div className="tool-row"><IconStorage /><div><strong>工作区</strong><span>临时文件 {ws ? formatBytes(ws.tempBytes) : "—"}{ws && ws.tempFolders > 0 ? `（${ws.tempFolders} 个文件夹）` : ""} · 日志 {ws ? `${ws.logFiles} 份 ${formatBytes(ws.logBytes)}` : "—"}</span></div><Button className="secondary-button" disabled={locked || !ws || ws.tempFolders === 0} onClick={() => { if (window.confirm("清理本 Mod 的临时文件，包括诊断模式保留的文件？")) void onAction("/api/workspace/clean", undefined, "临时文件已清理"); }}>清理临时文件</Button></div>
+    </Panel>
+    <Panel title="设置">
       <div className="tool-row"><IconUndo /><div><strong>恢复默认</strong><span>把所有设置恢复成默认值（已记住的设备和已保存的预设不受影响）。</span></div><Button className="danger-outline" disabled={locked} onClick={() => { if (window.confirm("把所有设置恢复成默认值？")) void onAction("/api/settings/reset", undefined, "已恢复默认设置"); }}>恢复默认</Button></div>
     </Panel>
     <Panel title="帮助">

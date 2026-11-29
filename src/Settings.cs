@@ -76,6 +76,8 @@ namespace ADOFAI.EditorTweaks.ChartRendering
         // User-saved presets as JSON: [{"name":"...","changes":{...}}]. Kept by "reset to defaults"
         // because they are the user's own saved data, not a preference.
         public string ChartRenderUserPresets = string.Empty;
+        // Built-in preset ids the user hid. Empty means every built-in preset is visible.
+        public string ChartRenderHiddenPresets = string.Empty;
 
         public void OnGUI(UnityModManager.ModEntry modEntry) { WebUiSettingsView.Draw(this); }
         public void OnSaveGUI(UnityModManager.ModEntry modEntry) { Save(modEntry); }
@@ -144,6 +146,12 @@ namespace ADOFAI.EditorTweaks.ChartRendering
                 // Do not let a broken or hostile settings update bloat Settings.xml.
                 ChartRenderUserPresets = string.Empty;
             }
+
+            ChartRenderHiddenPresets = ChartRenderHiddenPresets ?? string.Empty;
+            if (ChartRenderHiddenPresets.Length > 4096)
+            {
+                ChartRenderHiddenPresets = string.Empty;
+            }
             FfmpegCustomPath = (FfmpegCustomPath ?? string.Empty).Trim().Trim('"');
             EncoderCapabilitiesCache = EncoderCapabilitiesCache ?? string.Empty;
         }
@@ -188,6 +196,7 @@ namespace ADOFAI.EditorTweaks.ChartRendering
             ChartRenderAdvancedSettingsExpanded = false;
             ChartRenderProfessionalSettingsExpanded = false;
             ChartRenderCustomMuxArgs = string.Empty;
+            ChartRenderHiddenPresets = string.Empty;
             Normalize();
         }
 

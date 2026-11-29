@@ -94,6 +94,7 @@ export function createMockState(): WebUiState {
     ChartRenderUseSelectedRange: false,
     ChartRenderCustomMuxArgs: "",
     ChartRenderUserPresets: "",
+    ChartRenderHiddenPresets: "",
     ChartRenderVideoCodec: "h264",
     ChartRenderHardwareEncoder: "auto",
     ChartRenderHardwarePreset: "auto",

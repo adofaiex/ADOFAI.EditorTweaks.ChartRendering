@@ -6,6 +6,7 @@ export type PageKey =
   | "output"
   | "quality"
   | "capture"
+  | "presets"
   | "connect"
   | "tools";
 
@@ -50,6 +51,7 @@ export interface SettingsState {
   ChartRenderUseSelectedRange: boolean;
   ChartRenderCustomMuxArgs: string;
   ChartRenderUserPresets: string;
+  ChartRenderHiddenPresets: string;
   ChartRenderVideoCodec: string;
   ChartRenderHardwareEncoder: string;
   ChartRenderHardwarePreset: string;

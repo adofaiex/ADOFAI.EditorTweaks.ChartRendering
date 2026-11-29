@@ -1064,6 +1064,7 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.WebUi
                     case "ChartRenderUseSelectedRange": settings.ChartRenderUseSelectedRange = GetBool(change.Value, settings.ChartRenderUseSelectedRange); break;
                     case "ChartRenderCustomMuxArgs": settings.ChartRenderCustomMuxArgs = GetString(change.Value, settings.ChartRenderCustomMuxArgs); break;
                     case "ChartRenderUserPresets": settings.ChartRenderUserPresets = GetString(change.Value, settings.ChartRenderUserPresets); break;
+                    case "ChartRenderHiddenPresets": settings.ChartRenderHiddenPresets = GetString(change.Value, settings.ChartRenderHiddenPresets); break;
                     case "FfmpegCustomPath": settings.FfmpegCustomPath = GetString(change.Value, settings.FfmpegCustomPath); break;
                 }
             }

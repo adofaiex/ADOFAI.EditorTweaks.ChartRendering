@@ -281,6 +281,7 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.WebUi
                 ["ChartRenderUseSelectedRange"] = settings.ChartRenderUseSelectedRange,
                 ["ChartRenderCustomMuxArgs"] = settings.ChartRenderCustomMuxArgs ?? string.Empty,
                 ["ChartRenderUserPresets"] = settings.ChartRenderUserPresets ?? string.Empty,
+                ["ChartRenderHiddenPresets"] = settings.ChartRenderHiddenPresets ?? string.Empty,
                 ["FfmpegCustomPath"] = settings.FfmpegCustomPath ?? string.Empty
             };
         }
