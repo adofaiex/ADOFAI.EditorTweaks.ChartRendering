@@ -44,7 +44,8 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
         // The hardware encoder actually used (empty for CPU encoders).
         public string EffectiveHardwareEncoder => effectiveHardwareEncoder;
 
-        // For AMF/QSV: "quality" when a quality-targeted mode (QVBR/ICQ) was used, "vbr" otherwise.
+        // For AMF/QSV: "quality" (QVBR/ICQ), "vbr" (plain VBR in place of a quality mode) or "bitrate"
+        // (CBR or a manual bitrate, where the rate mode does not apply).
         public string HardwareRateMode { get; private set; } = string.Empty;
 
         // The video process exited with an error that FFmpeg attributed to the hardware encoder.
@@ -687,7 +688,9 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
             bool qualityPath = !UsesConstantBitrate() && (UsesTier() || UsesConstantQuality());
             string mode = ChartRenderHardwareFallback.ResolveMode(encoder, hardwareRateMode);
             bool vbr = !qualityPath || mode == ChartRenderHardwareFallback.ModeVbr;
-            HardwareRateMode = qualityPath && !vbr ? ChartRenderHardwareFallback.ModeQuality : ChartRenderHardwareFallback.ModeVbr;
+            HardwareRateMode = !qualityPath ? ChartRenderHardwareFallback.ModeBitrate
+                : vbr ? ChartRenderHardwareFallback.ModeVbr
+                : ChartRenderHardwareFallback.ModeQuality;
             if (qualityPath)
             {
                 string reason = hardwareRateMode != ChartRenderHardwareFallback.ModeAuto ? "chosen in settings"
@@ -1449,10 +1452,7 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
             }
 
             string detail = BuildProcessFailureDetail(string.Empty, stderr);
-            // FFmpeg prefixes the encoder's own errors with "[<encoder> @ 0x...]". Only those count as
-            // a hardware encoder failure, so a full disk or a broken pipe does not blame the GPU.
-            if (exitCode.Length > 0 && effectiveHardwareEncoder.Length > 0
-                && stderr.IndexOf(effectiveHardwareEncoder + " @", StringComparison.Ordinal) >= 0)
+            if (exitCode.Length > 0 && IsHardwareEncoderError(stderr))
             {
                 HardwareEncoderFailed = true;
             }
@@ -1461,6 +1461,41 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
             return inner == null
                 ? new InvalidOperationException(message + exitCode + detail)
                 : new InvalidOperationException(message + exitCode + detail, inner);
+        }
+
+        // Whether FFmpeg's exit was caused by the hardware encoder itself. FFmpeg prefixes the
+        // encoder's messages with "[<encoder> @ 0x...]", but runs at -loglevel warning, so AMF/QSV
+        // start-up warnings carry the same prefix. Only a non-warning encoder line near the end of the
+        // output counts, and a full disk or a failed write never blames the GPU.
+        private bool IsHardwareEncoderError(string stderr)
+        {
+            if (effectiveHardwareEncoder.Length == 0 || string.IsNullOrEmpty(stderr))
+            {
+                return false;
+            }
+
+            if (stderr.IndexOf("No space left", StringComparison.OrdinalIgnoreCase) >= 0
+                || stderr.IndexOf("Disk full", StringComparison.OrdinalIgnoreCase) >= 0
+                || stderr.IndexOf("Error writing", StringComparison.OrdinalIgnoreCase) >= 0
+                || stderr.IndexOf("Broken pipe", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                return false;
+            }
+
+            // Matches "[h264_qsv @ ...]", "[enc:h264_qsv @ ...]" and "[vost#0:0/h264_qsv @ ...]".
+            string prefix = effectiveHardwareEncoder + " @";
+            string[] lines = stderr.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+            for (int i = lines.Length - 1, seen = 0; i >= 0 && seen < 12; i--, seen++)
+            {
+                string line = lines[i];
+                if (line.IndexOf(prefix, StringComparison.Ordinal) >= 0
+                    && line.IndexOf("warning", StringComparison.OrdinalIgnoreCase) < 0)
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         private void RunMuxProcess(string arguments)

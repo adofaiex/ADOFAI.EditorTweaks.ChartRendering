@@ -744,7 +744,8 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
             }
 
             string mode = encoder.HardwareRateMode == ChartRenderHardwareFallback.ModeQuality
-                ? ChartRenderHardwareFallback.ModeQuality
+                || encoder.HardwareRateMode == ChartRenderHardwareFallback.ModeBitrate
+                ? encoder.HardwareRateMode
                 : ChartRenderHardwareFallback.ModeVbr;
             return ChartRenderHardwareFallback.RecordFailure(encoder.EffectiveHardwareEncoder, mode) + "\n" + message;
         }

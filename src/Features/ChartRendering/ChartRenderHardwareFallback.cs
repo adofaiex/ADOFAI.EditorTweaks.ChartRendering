@@ -12,7 +12,8 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
     //
     // So for AMF/QSV:
     // - The player picks "auto", "quality" (QVBR/ICQ) or "vbr" (plain average bitrate + cap).
-    // - "auto" uses VBR on Intel graphics older than 6th gen (by name; unknown names count as old)
+    // - "auto" uses VBR on Intel graphics older than 6th gen (by name; unknown Intel names count as
+    //   old; a non-Intel render GPU on a hybrid laptop tells nothing and keeps the quality mode)
     //   and after the quality mode has failed on this graphics card; otherwise the quality mode.
     // - When the hardware encoder dies mid-render, the failure is remembered for this graphics card:
     //   quality mode -> the next render uses VBR; VBR -> the encoder is skipped and the CPU is used.
@@ -24,11 +25,14 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
         public const string ModeAuto = "auto";
         public const string ModeQuality = "quality";
         public const string ModeVbr = "vbr";
+        // Not a setting: the render used CBR or a manual bitrate, where the rate mode does not apply.
+        public const string ModeBitrate = "bitrate";
 
         private const int MaxEntries = 32;
         private static readonly object Sync = new object();
         private static string gpuKey = string.Empty;
         private static string gpuName = string.Empty;
+        private static bool gpuIsIntel;
 
         public static string NormalizeMode(string? value)
         {
@@ -42,7 +46,10 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
             lock (Sync)
             {
                 gpuName = SystemInfo.graphicsDeviceName ?? string.Empty;
-                gpuKey = (SystemInfo.graphicsDeviceVendor ?? string.Empty) + "/" + gpuName;
+                string vendor = SystemInfo.graphicsDeviceVendor ?? string.Empty;
+                gpuKey = vendor + "/" + gpuName;
+                gpuIsIntel = vendor.IndexOf("intel", StringComparison.OrdinalIgnoreCase) >= 0
+                    || gpuName.IndexOf("intel", StringComparison.OrdinalIgnoreCase) >= 0;
             }
         }
 
@@ -74,6 +81,17 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
             return true;
         }
 
+        // Unity only reports the graphics card it renders on. On a laptop with an NVIDIA/AMD card
+        // plus an Intel iGPU that is the discrete card, which says nothing about the iGPU QSV uses;
+        // then the quality mode is kept and a mid-render failure still steps down via RecordFailure.
+        public static bool IsOldIntelGpu()
+        {
+            lock (Sync)
+            {
+                return gpuIsIntel && IsIntelBeforeQvbr(gpuName);
+            }
+        }
+
         // Which mode an AMF/QSV encoder should use for this render.
         public static string ResolveMode(string encoder, string requested)
         {
@@ -88,7 +106,7 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
                 return ModeVbr;
             }
 
-            if (encoder.EndsWith("_qsv", StringComparison.Ordinal) && IsIntelBeforeQvbr(GpuName))
+            if (encoder.EndsWith("_qsv", StringComparison.Ordinal) && IsOldIntelGpu())
             {
                 return ModeVbr;
             }
@@ -114,6 +132,15 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
         // Any thread. Returns the explanation for the player.
         public static string RecordFailure(string encoder, string mode)
         {
+            if (mode == ModeBitrate)
+            {
+                // CBR (QSV adds -low_delay_brc, which old Intel runtimes lack) or a manual bitrate is
+                // a choice the player made for this render. Blocking the encoder would also take it
+                // away from the tier's plain-VBR path, which may work fine, so only explain.
+                ChartRenderDiagnostics.Log("HW_ENCODER_FAILED encoder=" + encoder + " mode=bitrate gpu=" + GpuName + " next=unchanged.");
+                return "显卡编码（" + encoder + "）在恒定比特率或手动码率下中途出错。可以在「详细编码设置」关掉恒定比特率、把码率改回自动，或把编码器改为 CPU 后重新渲染。";
+            }
+
             lock (Sync)
             {
                 List<string> entries = Entries();
@@ -186,7 +213,7 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
 
             return new Dictionary<string, object>
             {
-                ["intelBeforeQvbr"] = IsIntelBeforeQvbr(GpuName),
+                ["intelBeforeQvbr"] = IsOldIntelGpu(),
                 ["qualityFailed"] = qualityFailed,
                 ["blocked"] = blocked,
             };

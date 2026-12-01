@@ -577,8 +577,9 @@ AMF / QSV 的“按画质”模式（有上限时是 QVBR，无上限时是 ICQ 
 `ChartRenderHardwareFallback` 处理这件事：
 
 - 设置 `ChartRenderHardwareRateMode`：`auto`（默认）/ `quality` / `vbr`。属于本机设置，像诊断模式一样从 `Main.Settings` 复制进渲染设置，不进公共 API、分享码和预设。
-- `auto`：这块显卡上“按画质”出过错 → VBR；QSV 且显卡名早于第 6 代 → VBR；否则按画质。第 6 代起的名字是 `HD Graphics 5xx/6xx`（三位数）、`UHD`、`Iris Plus`、`Iris Pro 5xx`、`Iris Xe`、`Arc`；四位数（HD 4400、HD 5500、Iris Pro 5200）、HD 2000–4000、`HD Graphics Family` 和不认识的名字都算老的。
-- 渲染中途视频进程出错，且 stderr 里有 `<编码器> @` 前缀（说明是编码器自己报错，不是磁盘满之类）时，按“显卡厂商/名称 + 编码器 + 模式”记进 `ChartRenderHardwareFailures`：按画质失败 → 下次用 VBR；VBR 也失败 → 这个编码器在本机被跳过，自动模式改用下一个或 CPU。错误信息开头会说明原因。
+- `auto`：这块显卡上“按画质”出过错 → VBR；QSV 且显卡名早于第 6 代 → VBR；否则按画质。第 6 代起的名字是 `HD Graphics 5xx/6xx`（三位数）、`UHD`、`Iris Plus`、`Iris Pro 5xx`、`Iris Xe`、`Arc`；四位数（HD 4400、HD 5500、Iris Pro 5200）、HD 2000–4000、`HD Graphics Family` 和不认识的 Intel 名字都算老的。Unity 只报告它用来渲染的显卡：笔记本上游戏跑在 NVIDIA / AMD 独显时，名字里看不出核显是哪一代，这时保持按画质，出错再靠下面的失败记录降级。
+- 渲染中途视频进程出错，且 stderr 最后 12 行里有不含 warning 的 `<编码器> @` 行（`[h264_qsv @`、`[enc:h264_qsv @`、`[vost#0:0/h264_qsv @` 都算；FFmpeg 以 `-loglevel warning` 运行，启动时的编码器警告不能算），同时没有 `No space left` / `Disk full` / `Error writing` / `Broken pipe` 时，按“显卡厂商/名称 + 编码器 + 模式”记进 `ChartRenderHardwareFailures`：按画质失败 → 下次用 VBR；VBR 也失败 → 这个编码器在本机被跳过，自动模式改用下一个或 CPU。错误信息开头会说明原因。
+- 恒定比特率或手动码率（模式记为 `bitrate`）出错只提示、不记录：QSV 的 CBR 带 `-low_delay_brc`，老驱动不支持，不能因此把档位的普通码率也一起禁掉。
 - Unity 拿不到驱动版本，所以失败记录不会随驱动更新自动失效；总览页“重新检测”会清空它。“恢复默认”不清空（它记录的是这台电脑的情况）。
 - NVENC 已实测，不参与。
 
