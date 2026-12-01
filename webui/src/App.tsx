@@ -847,7 +847,10 @@ function QualityPage({ state, onSettings, locked }: { state: WebUiState; onSetti
   const rateMode = (s.ChartRenderHardwareRateMode || "auto").toLowerCase();
   const qvbrFailed = predicted != null && hwFallback.qualityFailed.includes(predicted);
   const oldIntel = family === "qsv" && hwFallback.intelBeforeQvbr;
-  const autoRate = qvbrFailed || oldIntel ? "VBR" : "QVBR";
+  const autoRate = qvbrFailed || oldIntel ? "普通码率" : "按画质";
+  // Same condition as FfmpegEncoder.ChooseHardwareVbr's qualityPath: CBR and a manual bitrate are
+  // bitrate-driven already, so the rate mode does nothing there.
+  const rateModeApplies = !s.ChartRenderConstantBitrate && (tier !== "custom" || s.ChartRenderBitrateMbps <= 0);
   const custom = tier === "custom";
   const tierValue = (id: string) => tierQuality(state, family, id);
   const setDetailed = (value: boolean) => onSettings(value
@@ -899,8 +902,8 @@ function QualityPage({ state, onSettings, locked }: { state: WebUiState; onSetti
           <ChipSetting label="硬件编码器" value={s.ChartRenderHardwareEncoder.toLowerCase()} options={[["auto", "自动"], ["nvidia", "NVIDIA"], ["amd", "AMD"], ["intel", "Intel"]]} disabledOptions={disabledVendors} onChange={(value) => onSettings({ ChartRenderHardwareEncoder: value })} disabled={locked} />
           <ChipSetting label="编码速度" description="越往右越慢，同样大小下画质越好" value={hwAuto ? "auto" : hwPreset} options={[["auto", `${autoLabel}（${autoSpeed.hardware}）`], ...HW_PRESETS]} onChange={(value) => onSettings({ ChartRenderHardwarePreset: value })} disabled={locked} />
           {family === "amf" || family === "qsv" ? <div className="settings-note">AMD / Intel 会把 p1–p7 换算成各自的速度档位。</div> : null}
-          {(family === "amf" || family === "qsv") && !s.ChartRenderConstantBitrate ? <>
-            <ChipSetting label="码率模式（AMD / Intel）" description="按画质：画面简单时文件更小；普通码率：老显卡也稳定" value={rateMode} options={[["auto", `自动（${autoRate}）`], ["quality", "按画质（QVBR）"], ["vbr", "普通码率（VBR）"]]} onChange={(value) => onSettings({ ChartRenderHardwareRateMode: value })} disabled={locked} />
+          {(family === "amf" || family === "qsv") && rateModeApplies ? <>
+            <ChipSetting label="码率模式（AMD / Intel）" description="按画质：画面简单时文件更小；普通码率：老显卡也稳定" value={rateMode} options={[["auto", `自动（${autoRate}）`], ["quality", "按画质（QVBR / ICQ）"], ["vbr", "普通码率（VBR）"]]} onChange={(value) => onSettings({ ChartRenderHardwareRateMode: value })} disabled={locked} />
             {qvbrFailed ? <div className={`settings-note${rateMode === "quality" ? " warning-note" : ""}`}>这台电脑上 QVBR 曾在渲染中途出错，不建议使用。{rateMode === "auto" ? "“自动”已改用普通码率。" : ""}更新显卡驱动后，可以在总览页“重新检测”再试。</div>
               : oldIntel ? <div className={`settings-note${rateMode === "quality" ? " warning-note" : ""}`}>这块 Intel 核显早于第 6 代，不完整支持 QVBR，渲染可能中途失败。{rateMode === "auto" ? "“自动”会使用普通码率。" : "建议改回“自动”或“普通码率”。"}</div>
               : null}

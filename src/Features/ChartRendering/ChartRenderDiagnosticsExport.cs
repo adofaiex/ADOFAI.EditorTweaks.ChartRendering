@@ -204,7 +204,7 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
 
         // One plain-text file with everything a reader (or an AI chat) needs at hand. The previous
         // session's Player.log is left out because it can be several MB; the merged report keeps the
-        // first 4 MB of the current game log.
+        // first 1 MB and the last 3 MB of the current game log.
         private static string BuildReport(string guide, string systemInfo, List<string> renderLogs, string playerLogText, bool hasPrevious)
         {
             StringBuilder report = new StringBuilder();
@@ -245,8 +245,12 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
                 return text ?? string.Empty;
             }
 
-            return text.Substring(0, limitChars)
-                + "\n[... " + (text.Length - limitChars) + " characters omitted from the merged report; see 03-游戏日志-Player.log.txt ...]";
+            // Keep both ends: the start shows the setup, the end holds the error that stopped the render.
+            int head = limitChars / 4;
+            int tail = limitChars - head;
+            return text.Substring(0, head)
+                + "\n[... " + (text.Length - limitChars) + " characters omitted from the merged report; see 03-游戏日志-Player.log.txt ...]\n"
+                + text.Substring(text.Length - tail);
         }
 
         private static List<string> NewestRenderLogs(Settings settings)

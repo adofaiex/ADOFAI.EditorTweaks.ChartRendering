@@ -1151,6 +1151,13 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
                 return "-rc qvbr -qvbr_quality_level " + ClampCrf();
             }
 
+            if (UsesConstantQuality())
+            {
+                // Custom quality without a bitrate, in VBR: the quality value cannot be honoured, so
+                // use the same generous average as the near-lossless tier instead of the low default.
+                return "-rc vbr_peak " + VbrArguments(UncappedVbrAverageMbps());
+            }
+
             int vbrTarget = GetTargetBitrateMbps();
             return "-rc vbr_peak -b:v " + vbrTarget + "M"
                 + " -maxrate " + ChartRenderBitratePresets.GetMaxRateMbps(vbrTarget) + "M"
@@ -1197,6 +1204,12 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
                 // Intel's ICQ mode. The look-ahead option is only exposed by h264_qsv.
                 string args = "-global_quality " + ClampCrf();
                 return codec == ChartRenderOptionValues.VideoCodecH264 ? args + " -look_ahead 1" : args;
+            }
+
+            if (UsesConstantQuality())
+            {
+                // Custom quality without a bitrate, in VBR: see GetAmfBitrateArguments.
+                return VbrArguments(UncappedVbrAverageMbps());
             }
 
             int vbrTarget = GetTargetBitrateMbps();

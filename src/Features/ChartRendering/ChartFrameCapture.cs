@@ -101,6 +101,8 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
         private readonly Dictionary<Camera, RenderTexture?> originalTargets = new Dictionary<Camera, RenderTexture?>();
         private bool disposed;
         private bool cameraUnavailableLogged;
+        // Set when a camera was pointed (back) at captureTarget during this frame's bind.
+        private bool retargeted;
         private bool hasRequestedFrame;
 
         public ChartCameraFrameCapture(int width, int height, string captureFormat, bool showPreview)
@@ -192,6 +194,7 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
             // camRT). Keep the newest game-owned target so Dispose restores that instead of the one
             // saved when the capture was created.
             originalTargets[camera] = camera.targetTexture;
+            retargeted = true;
             camera.targetTexture = captureTarget;
         }
 
@@ -291,6 +294,16 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
             }
 
             cameraUnavailableLogged = false;
+            if (retargeted && hasRequestedFrame)
+            {
+                // The cameras rendered this frame into the game's own texture before being pointed
+                // back here, so captureTarget still holds the previous frame. Report a repeat (counted
+                // like any other) instead of reading the stale texture as a new frame.
+                retargeted = false;
+                return null;
+            }
+
+            retargeted = false;
             hasRequestedFrame = true;
             return new ChartPendingFrame(index, repeatCount, AsyncGPUReadback.Request(captureTarget, 0, readbackFormat), rowBytes, height);
         }
