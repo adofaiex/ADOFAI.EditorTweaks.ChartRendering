@@ -13,7 +13,9 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
     // Time.unscaledTime keeps following the wall clock. Game visuals timed with it ran fast in
     // rendered videos whenever a frame took longer than 1/fps to render: the planet surface spin
     // (PlanetSprite), rainbow planets and the miss flash (PlanetRenderer), hitstop and camera
-    // kickback, and text decoration wave/shake (LetterMovement). These methods read the clock below
+    // kickback, and text decoration wave/shake (LetterMovement). Two non-visual timers that still
+    // show up in a video use it too: how long the countdown's "Go!" stays up (scrCountdown) and the
+    // repeat interval of decoration hitboxes (scrDecoration). These methods read the clock below
     // instead. Outside a capture it returns Unity's own values, so normal play is unchanged.
     // Conductor, input and analytics timing are deliberately left on the real clock.
     internal static class ChartRenderUnscaledTime
@@ -68,7 +70,9 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
             "PlanetRenderer",
             "Hitstop",
             "Kickback",
-            "LetterMovement"
+            "LetterMovement",
+            "scrCountdown",
+            "scrDecoration"
         };
 
         private static readonly MethodInfo UnscaledTimeGetter =

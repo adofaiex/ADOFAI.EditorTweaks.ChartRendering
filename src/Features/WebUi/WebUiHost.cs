@@ -643,6 +643,10 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.WebUi
                             return new CommandResult(409, Error("渲染进行中，请在渲染结束后再重新检测。"));
                         }
 
+                        // A manual re-detection (typically after a driver update) also forgets mid-render
+                        // hardware encoder failures, so the quality mode and the GPU get another try.
+                        ChartRenderHardwareFallback.Clear();
+                        SaveSettings();
                         ChartEncoderCapabilities.StartDetection();
                         return StateResult();
                     }, context);
@@ -1063,6 +1067,9 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.WebUi
                     case "ChartRenderCompatKeyViewers": settings.ChartRenderCompatKeyViewers = GetBool(change.Value, settings.ChartRenderCompatKeyViewers); break;
                     case "ChartRenderUseSelectedRange": settings.ChartRenderUseSelectedRange = GetBool(change.Value, settings.ChartRenderUseSelectedRange); break;
                     case "ChartRenderCustomMuxArgs": settings.ChartRenderCustomMuxArgs = GetString(change.Value, settings.ChartRenderCustomMuxArgs); break;
+                    case "ChartRenderUserPresets": settings.ChartRenderUserPresets = GetString(change.Value, settings.ChartRenderUserPresets); break;
+                    case "ChartRenderHiddenPresets": settings.ChartRenderHiddenPresets = GetString(change.Value, settings.ChartRenderHiddenPresets); break;
+                    case "ChartRenderHardwareRateMode": settings.ChartRenderHardwareRateMode = ChartRenderHardwareFallback.NormalizeMode(GetString(change.Value, settings.ChartRenderHardwareRateMode)); break;
                     case "FfmpegCustomPath": settings.FfmpegCustomPath = GetString(change.Value, settings.FfmpegCustomPath); break;
                 }
             }

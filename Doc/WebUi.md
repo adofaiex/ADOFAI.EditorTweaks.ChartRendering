@@ -21,8 +21,9 @@
 
 - **画质档位**：表格来自 `ChartRenderQualityTiers.BuildState`，大小估算在前端 `estimate.ts`（同一套公式，演示模式也能用）。“通常约”= 上限 × 学到的比例（没有记录时 60%），“最多约”= 上限 × 1.05，都加上音频。
 - **文件夹选择**：浏览器拿不到所选文件夹的完整路径（`showDirectoryPicker` 只给句柄），原生对话框又会被全屏游戏挡住、在平板上看不到，所以由 Mod 列出文件夹（`POST /api/folders/list`），只列名字。`POST /api/folders/open` 只接受固定目标（导出目录、工作区、日志、诊断包、上次成片）。
-- **诊断包**：`POST /api/diagnostics/export` 在主线程收集系统信息，在 HTTP 线程写 zip（`Workspace\Diagnostics`，保留 5 个）；`GET /api/diagnostics/download?file=` 下载到当前设备。
+- **诊断包**：`POST /api/diagnostics/export` 在主线程收集系统信息，在 HTTP 线程写 zip（`Workspace\Diagnostics`，保留 5 个）；`GET /api/diagnostics/download?file=` 下载到当前设备。所有文本文件导出为 `.txt`（网页版 AI 一般不支持 `.log`/`.md`），并额外生成 `05-诊断报告.txt` 合并版，方便只上传一个文件。
 - **分享码**：`AETC1:` + base64(JSON)，只含渲染设置（`SHARE_KEYS`），导入走普通的 `POST /api/settings`。
+- **预设**：独立的“预设”页。内置预设可以应用/分享/隐藏（`ChartRenderHiddenPresets`，恢复内置时清空）；“我的预设”把当前设置快照保存到 `ChartRenderUserPresets`（JSON），每个预设可单独应用/分享/删除；分享码同样只含 `SHARE_KEYS`。`ResetAllDefaults` 保留用户预设、清空隐藏列表。
 
 ## 接口
 

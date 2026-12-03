@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -14,7 +15,7 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
 
         bool RequiresVerticalFlip { get; }
 
-        ChartPendingFrame RequestFrame(int index, int repeatCount = 1);
+        ChartPendingFrame? RequestFrame(int index, int repeatCount = 1);
     }
 
     internal static class ChartFrameCaptureFactory
@@ -87,16 +88,22 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
         private readonly RenderTexture captureTarget;
         private readonly int rowBytes;
         private readonly TextureFormat readbackFormat;
-        private readonly Camera bgStaticCamera;
-        private readonly Camera bgCamera;
-        private readonly Camera mainCamera;
-        private readonly MeshRenderer? quadRenderer;
-        private readonly RenderTexture? oldBgStaticTarget;
-        private readonly RenderTexture? oldBgTarget;
-        private readonly RenderTexture? oldMainTarget;
-        private readonly Texture? oldQuadTexture;
-        private readonly bool oldOverlayActive;
-        private readonly bool oldQuadActive;
+        private readonly bool showPreview;
+        private Camera? bgStaticCamera;
+        private Camera? bgCamera;
+        private Camera? mainCamera;
+        private MeshRenderer? quadRenderer;
+        private GameObject? quadObject;
+        private GameObject? overlayObject;
+        private bool quadWasActive;
+        private bool overlayWasActive;
+        private Texture? quadOriginalTexture;
+        private readonly Dictionary<Camera, RenderTexture?> originalTargets = new Dictionary<Camera, RenderTexture?>();
+        private bool disposed;
+        private bool cameraUnavailableLogged;
+        // Set when a camera was pointed (back) at captureTarget during this frame's bind.
+        private bool retargeted;
+        private bool hasRequestedFrame;
 
         public ChartCameraFrameCapture(int width, int height, string captureFormat, bool showPreview)
         {
@@ -113,22 +120,7 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
                 throw new InvalidOperationException("scrCamera.instance is not available.");
             }
 
-            bgStaticCamera = camera.Bgcamstatic;
-            bgCamera = camera.BGcam;
-            mainCamera = camera.camobj;
-            if (bgStaticCamera == null || bgCamera == null || mainCamera == null)
-            {
-                throw new InvalidOperationException("The chart camera chain is not available.");
-            }
-
-            oldBgStaticTarget = bgStaticCamera.targetTexture;
-            oldBgTarget = bgCamera.targetTexture;
-            oldMainTarget = mainCamera.targetTexture;
-            oldOverlayActive = camera.Overlaycam != null && camera.Overlaycam.gameObject.activeSelf;
-            oldQuadActive = camera.quad != null && camera.quad.activeSelf;
-            quadRenderer = camera.quad == null ? null : camera.quad.GetComponent<MeshRenderer>();
-            oldQuadTexture = quadRenderer == null ? null : quadRenderer.material.mainTexture;
-
+            this.showPreview = showPreview;
             captureTarget = new RenderTexture(width, height, 24, RenderTextureFormat.ARGB32)
             {
                 antiAliasing = 1,
@@ -137,31 +129,137 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
             };
             captureTarget.Create();
 
-            bgStaticCamera.targetTexture = captureTarget;
-            bgCamera.targetTexture = captureTarget;
-            mainCamera.targetTexture = captureTarget;
-            if (camera.Overlaycam != null)
+            if (!BindCameras(log: true))
             {
-                camera.Overlaycam.gameObject.SetActive(showPreview);
+                captureTarget.Release();
+                UnityEngine.Object.Destroy(captureTarget);
+                throw new InvalidOperationException("The chart camera chain is not available.");
+            }
+        }
+
+        // The level scene is loaded after the editor starts playback, and scnGame.Play() calls
+        // scrCamera.SetupRTCam(true), which points the game cameras at scnGame's own RenderTexture.
+        // A capture created before that switch would keep reading the old (editor) frame forever, so
+        // the cameras are checked and re-bound here every frame.
+        private bool BindCameras(bool log)
+        {
+            scrCamera? camera = scrCamera.instance;
+            if (camera == null)
+            {
+                return false;
             }
 
-            if (camera.quad != null)
+            Camera? nextBgStatic = camera.Bgcamstatic;
+            Camera? nextBg = camera.BGcam;
+            Camera? nextMain = camera.camobj;
+            if (nextBgStatic == null || nextBg == null || nextMain == null)
             {
-                camera.quad.SetActive(showPreview);
+                return false;
             }
 
-            if (showPreview && quadRenderer != null)
+            if (nextBgStatic != bgStaticCamera || nextBg != bgCamera || nextMain != mainCamera)
+            {
+                RestoreOriginalTargets();
+                RestorePreview();
+                bgStaticCamera = nextBgStatic;
+                bgCamera = nextBg;
+                mainCamera = nextMain;
+                CapturePreview(camera);
+                if (log || ChartRenderSession.IsRendering)
+                {
+                    ChartRenderDiagnostics.Log((log ? "Frame capture mode=camera. Camera chain: " : "Camera capture rebound after a scene change. Camera chain: ")
+                        + CameraName(bgStaticCamera) + "/" + CameraName(bgCamera) + "/" + CameraName(mainCamera)
+                        + ", scene=" + ADOBase.sceneName
+                        + ", output=" + Width + "x" + Height
+                        + ", readback=" + PixelFormatName
+                        + ", preview=" + showPreview + ".");
+                }
+            }
+
+            EnsureTarget(bgStaticCamera);
+            EnsureTarget(bgCamera);
+            EnsureTarget(mainCamera);
+            ApplyPreview();
+            return true;
+        }
+
+        private void EnsureTarget(Camera? camera)
+        {
+            if (camera == null || camera.targetTexture == captureTarget)
+            {
+                return;
+            }
+
+            // The game may swap a camera's target for a new RenderTexture (scnGame.Play recreates
+            // camRT). Keep the newest game-owned target so Dispose restores that instead of the one
+            // saved when the capture was created.
+            originalTargets[camera] = camera.targetTexture;
+            retargeted = true;
+            camera.targetTexture = captureTarget;
+        }
+
+        private void RestoreOriginalTargets()
+        {
+            foreach (KeyValuePair<Camera, RenderTexture?> pair in originalTargets)
+            {
+                if (pair.Key != null)
+                {
+                    pair.Key.targetTexture = pair.Value;
+                }
+            }
+
+            originalTargets.Clear();
+        }
+
+        private void CapturePreview(scrCamera camera)
+        {
+            quadObject = camera.quad;
+            overlayObject = camera.Overlaycam == null ? null : camera.Overlaycam.gameObject;
+            quadWasActive = quadObject != null && quadObject.activeSelf;
+            overlayWasActive = overlayObject != null && overlayObject.activeSelf;
+            quadRenderer = quadObject == null ? null : quadObject.GetComponent<MeshRenderer>();
+            quadOriginalTexture = quadRenderer == null ? null : quadRenderer.material.mainTexture;
+        }
+
+        private void ApplyPreview()
+        {
+            if (overlayObject != null)
+            {
+                overlayObject.SetActive(showPreview);
+            }
+
+            if (quadObject != null)
+            {
+                quadObject.SetActive(showPreview);
+            }
+
+            if (showPreview && quadRenderer != null && quadRenderer.material.mainTexture != captureTarget)
             {
                 quadRenderer.material.mainTexture = captureTarget;
             }
+        }
 
-            ChartRenderDiagnostics.Log("Frame capture mode=camera. Camera chain: Bgcamstatic="
-                + CameraName(bgStaticCamera) + ", BGcam=" + CameraName(bgCamera)
-                + ", camobj=" + CameraName(mainCamera)
-                + ", scene=" + ADOBase.sceneName
-                + ", output=" + Width + "x" + Height
-                + ", readback=" + PixelFormatName
-                + ", preview=" + showPreview + ".");
+        private void RestorePreview()
+        {
+            if (overlayObject != null)
+            {
+                overlayObject.SetActive(overlayWasActive);
+            }
+
+            if (quadObject != null)
+            {
+                quadObject.SetActive(quadWasActive);
+            }
+
+            if (quadRenderer != null)
+            {
+                quadRenderer.material.mainTexture = quadOriginalTexture;
+            }
+
+            quadObject = null;
+            overlayObject = null;
+            quadRenderer = null;
+            quadOriginalTexture = null;
         }
 
         public string PixelFormatName { get; }
@@ -172,35 +270,49 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
 
         public bool RequiresVerticalFlip => true;
 
-        public ChartPendingFrame RequestFrame(int index, int repeatCount = 1)
+        public ChartPendingFrame? RequestFrame(int index, int repeatCount = 1)
         {
+            if (disposed)
+            {
+                return null;
+            }
+
+            if (!BindCameras(log: false))
+            {
+                if (!cameraUnavailableLogged)
+                {
+                    cameraUnavailableLogged = true;
+                    ChartRenderDiagnostics.Log("Camera capture: the camera chain is unavailable at frame "
+                        + index + "; the previous frame is repeated until it returns.");
+                }
+
+                // With no frame captured yet there is nothing to repeat; take a (blank) readback so
+                // the pipeline can start instead of throwing on a repeat.
+                return hasRequestedFrame
+                    ? null
+                    : new ChartPendingFrame(index, repeatCount, AsyncGPUReadback.Request(captureTarget, 0, readbackFormat), rowBytes, height);
+            }
+
+            cameraUnavailableLogged = false;
+            if (retargeted && hasRequestedFrame)
+            {
+                // The cameras rendered this frame into the game's own texture before being pointed
+                // back here, so captureTarget still holds the previous frame. Report a repeat (counted
+                // like any other) instead of reading the stale texture as a new frame.
+                retargeted = false;
+                return null;
+            }
+
+            retargeted = false;
+            hasRequestedFrame = true;
             return new ChartPendingFrame(index, repeatCount, AsyncGPUReadback.Request(captureTarget, 0, readbackFormat), rowBytes, height);
         }
 
         public void Dispose()
         {
-            bgStaticCamera.targetTexture = oldBgStaticTarget;
-            bgCamera.targetTexture = oldBgTarget;
-            mainCamera.targetTexture = oldMainTarget;
-
-            scrCamera camera = scrCamera.instance;
-            if (camera != null)
-            {
-                if (camera.Overlaycam != null)
-                {
-                    camera.Overlaycam.gameObject.SetActive(oldOverlayActive);
-                }
-
-                if (camera.quad != null)
-                {
-                    camera.quad.SetActive(oldQuadActive);
-                }
-            }
-
-            if (quadRenderer != null)
-            {
-                quadRenderer.material.mainTexture = oldQuadTexture;
-            }
+            disposed = true;
+            RestoreOriginalTargets();
+            RestorePreview();
 
             if (captureTarget != null)
             {

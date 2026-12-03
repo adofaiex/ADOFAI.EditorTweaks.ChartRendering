@@ -183,6 +183,10 @@ button { cursor: pointer; }
 .tool-row div { display: flex; flex-direction: column; gap: 4px; }
 .tool-row strong { color: var(--text); font-size: 14px; }
 .tool-row span { color: var(--muted); font-size: 11px; }
+.tool-row .button-row { display: flex; flex-direction: row; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 0; }
+.preset-group-title { margin: 16px 0 2px; color: var(--dim); font-size: 11px; letter-spacing: 0.12em; }
+.preset-name-input { width: 160px; height: 32px; padding: 0 10px; color: var(--text); background: rgba(2, 20, 37, 0.72); border: 1px solid var(--border); font: inherit; }
+.preset-name-input:focus { border-color: var(--accent); outline: none; }
 
 .render-panel { padding: 28px; }
 .render-result-banner { margin: 0 0 18px; padding: 15px 18px; display: flex; align-items: flex-start; gap: 12px; border: 1px solid var(--border-bright); background: rgba(8, 55, 79, 0.82); }

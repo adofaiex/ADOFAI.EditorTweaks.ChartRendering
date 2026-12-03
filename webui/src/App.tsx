@@ -49,9 +49,10 @@ const navEntries: NavEntry[] = [
   { key: "output", label: "输出", description: "分辨率、帧率、格式、目录", icon: <IconImage /> },
   { key: "quality", label: "画质与编码", description: "画质档位、编码器", icon: <IconCode /> },
   { key: "capture", label: "画面与音频", description: "捕获方式、按键显示、音频", icon: <IconSound /> },
+  { key: "presets", label: "预设", description: "保存、应用、分享配置", icon: <IconSettings /> },
   { group: "其他" },
   { key: "connect", label: "网页与连接", description: "快捷键、平板访问", icon: <IconMobile /> },
-  { key: "tools", label: "工具与诊断", description: "导出日志、清理、预设", icon: <IconTool /> },
+  { key: "tools", label: "工具与诊断", description: "导出日志、清理空间", icon: <IconTool /> },
 ];
 
 const pageTitles: Record<PageKey, [string, string]> = {
@@ -60,8 +61,9 @@ const pageTitles: Record<PageKey, [string, string]> = {
   output: ["输出", "视频的尺寸、帧率、文件格式和保存位置。"],
   quality: ["画质与编码", "选一个画质档位就够了；想细调再打开“详细编码设置”。"],
   capture: ["画面与音频", "录什么画面、按键显示 Mod、音频同步。"],
+  presets: ["预设", "保存、应用和分享常用的渲染配置。"],
   connect: ["网页与连接", "怎么打开这个页面，以及用手机 / 平板看进度。"],
-  tools: ["工具与诊断", "遇到问题、清理空间、预设与分享。"],
+  tools: ["工具与诊断", "遇到问题、清理空间。"],
 };
 
 const patchDescriptions: Record<string, string> = {
@@ -81,11 +83,11 @@ const settingLabels: Record<string, Record<string, string>> = {
   ChartRenderCaptureFormat: { rgba: "RGBA", bgra: "BGRA" },
   ChartRenderPreviewMode: { full: "完整", dim: "暗色", minimal: "极简" },
   ChartRenderVideoCodec: {
-    h264: "H.264（推荐）",
-    hevc: "HEVC",
+    h264: "H.264 / AVC（推荐）",
+    hevc: "H.265 / HEVC",
     av1: "AV1",
     prores: "ProRes 422 HQ",
-    vvc: "H.266（实验性）",
+    vvc: "H.266 / VVC（实验性）",
   },
 };
 
@@ -119,7 +121,7 @@ function applyContainerRules(current: SettingsState, requested: Partial<Settings
   const codec = next.ChartRenderVideoCodec.toLowerCase();
   if (next.ChartRenderConstantBitrate && (codec === "prores" || codec === "vvc")) {
     changes.ChartRenderConstantBitrate = false;
-    notes.push(codec === "prores" ? "ProRes 不支持恒定比特率，已关闭 CBR。" : "H.266 不支持恒定比特率，已关闭 CBR。");
+    notes.push(codec === "prores" ? "ProRes 不支持恒定比特率，已关闭 CBR。" : "H.266 / VVC 不支持恒定比特率，已关闭 CBR。");
   }
 
   const format = (changes.ChartRenderVideoFormat ?? next.ChartRenderVideoFormat).toLowerCase();
@@ -132,22 +134,103 @@ function applyContainerRules(current: SettingsState, requested: Partial<Settings
 }
 
 // Settings that a share code carries: render settings only, never paths, hotkeys or device data.
+// Per-render range selection and diagnostic mode stay local too: a preset should not change what
+// the recipient renders or switch on verbose logging.
 const SHARE_KEYS: Array<keyof SettingsState> = [
   "ChartRenderWidth", "ChartRenderHeight", "ChartRenderFps", "ChartRenderVideoFormat", "ChartRenderAudioFormat",
   "ChartRenderCompletionTailSeconds", "ChartRenderVideoCodec", "ChartRenderQualityTier", "ChartRenderDetailedEncoderSettings",
   "ChartRenderEncoderMode", "ChartRenderHardwareEncoder", "ChartRenderHardwarePreset", "ChartRenderCpuPreset",
-  "ChartRenderCrf", "ChartRenderBitrateMbps", "ChartRenderConstantBitrate", "ChartRenderCaptureSource",
+  "ChartRenderPreset", "ChartRenderCrf", "ChartRenderBitrateMbps", "ChartRenderConstantBitrate",
+  "ChartRenderCaptureSource", "ChartRenderCaptureFormat",
   "ChartRenderGameViewBackend", "ChartRenderShowHitJudgments", "ChartRenderPreviewMode", "ChartRenderCompatKeyViewers",
   "ChartRenderAudioSyncOffsetMs",
 ];
 
+const USER_PRESET_LIMIT = 20;
+const USER_PRESET_NAME_LIMIT = 40;
+
+interface UserPreset {
+  name: string;
+  changes: Partial<SettingsState>;
+}
+
+// A preset only carries render settings, same list as the share code. Paths, hotkeys, device data
+// and per-render toggles never travel with a preset.
+function pickShareSettings(source: Partial<SettingsState>): Partial<SettingsState> {
+  const changes: Partial<SettingsState> = {};
+  SHARE_KEYS.forEach((key) => {
+    if (key in source) {
+      (changes as Record<string, unknown>)[key] = source[key];
+    }
+  });
+  return changes;
+}
+
+function encodeShareSettings(source: Partial<SettingsState>): string {
+  const data: Record<string, unknown> = { v: 1 };
+  SHARE_KEYS.forEach((key) => {
+    if (key in source) {
+      data[key] = source[key];
+    }
+  });
+  return `AETC1:${btoa(unescape(encodeURIComponent(JSON.stringify(data))))}`;
+}
+
+function parseUserPresets(raw: string): UserPreset[] {
+  try {
+    const data: unknown = JSON.parse(raw || "[]");
+    if (!Array.isArray(data)) {
+      return [];
+    }
+
+    const presets: UserPreset[] = [];
+    for (const item of data) {
+      if (!item || typeof item !== "object") {
+        continue;
+      }
+
+      const record = item as Record<string, unknown>;
+      if (typeof record.name !== "string" || !record.changes || typeof record.changes !== "object") {
+        continue;
+      }
+
+      const name = record.name.trim().slice(0, USER_PRESET_NAME_LIMIT);
+      if (!name) {
+        continue;
+      }
+
+      presets.push({ name, changes: pickShareSettings(record.changes as Partial<SettingsState>) });
+      if (presets.length >= USER_PRESET_LIMIT) {
+        break;
+      }
+    }
+
+    return presets;
+  } catch {
+    return [];
+  }
+}
+
+function parseHiddenPresets(raw: string): string[] {
+  try {
+    const data: unknown = JSON.parse(raw || "[]");
+    if (!Array.isArray(data)) {
+      return [];
+    }
+
+    return data.filter((item): item is string => typeof item === "string").slice(0, 100);
+  } catch {
+    return [];
+  }
+}
+
 const RENDER_PRESETS: Array<{ id: string; name: string; detail: string; changes: Partial<SettingsState> }> = [
-  { id: "bili1080", name: "B 站 1080p60", detail: "1920×1080 · 60 · H.264 · 标准 · AAC 320k", changes: { ChartRenderWidth: 1920, ChartRenderHeight: 1080, ChartRenderFps: 60, ChartRenderVideoCodec: "h264", ChartRenderQualityTier: "standard", ChartRenderVideoFormat: "mp4", ChartRenderAudioFormat: "aac", ChartRenderConstantBitrate: false } },
-  { id: "bili4k", name: "B 站 4K60", detail: "3840×2160 · 60 · HEVC · 标准（B 站推荐 H.264 / HEVC）", changes: { ChartRenderWidth: 3840, ChartRenderHeight: 2160, ChartRenderFps: 60, ChartRenderVideoCodec: "hevc", ChartRenderQualityTier: "standard", ChartRenderVideoFormat: "mp4", ChartRenderAudioFormat: "aac", ChartRenderConstantBitrate: false } },
-  { id: "yt4k", name: "YouTube 4K60", detail: "3840×2160 · 60 · H.264 · 标准（YouTube 推荐 H.264）", changes: { ChartRenderWidth: 3840, ChartRenderHeight: 2160, ChartRenderFps: 60, ChartRenderVideoCodec: "h264", ChartRenderQualityTier: "standard", ChartRenderVideoFormat: "mp4", ChartRenderAudioFormat: "aac", ChartRenderConstantBitrate: false } },
-  { id: "archive4k", name: "4K 存档", detail: "3840×2160 · 60 · HEVC · 高质量", changes: { ChartRenderWidth: 3840, ChartRenderHeight: 2160, ChartRenderFps: 60, ChartRenderVideoCodec: "hevc", ChartRenderQualityTier: "high", ChartRenderVideoFormat: "mp4", ChartRenderAudioFormat: "aac", ChartRenderConstantBitrate: false } },
+  { id: "bili1080", name: "B 站 1080p60", detail: "1920×1080 · 60 · H.264 / AVC · 标准 · AAC 320k", changes: { ChartRenderWidth: 1920, ChartRenderHeight: 1080, ChartRenderFps: 60, ChartRenderVideoCodec: "h264", ChartRenderQualityTier: "standard", ChartRenderVideoFormat: "mp4", ChartRenderAudioFormat: "aac", ChartRenderConstantBitrate: false } },
+  { id: "bili4k", name: "B 站 4K60", detail: "3840×2160 · 60 · H.265 / HEVC · 标准（B 站推荐 H.264 / AVC、H.265 / HEVC）", changes: { ChartRenderWidth: 3840, ChartRenderHeight: 2160, ChartRenderFps: 60, ChartRenderVideoCodec: "hevc", ChartRenderQualityTier: "standard", ChartRenderVideoFormat: "mp4", ChartRenderAudioFormat: "aac", ChartRenderConstantBitrate: false } },
+  { id: "yt4k", name: "YouTube 4K60", detail: "3840×2160 · 60 · H.264 / AVC · 标准（YouTube 推荐 H.264 / AVC）", changes: { ChartRenderWidth: 3840, ChartRenderHeight: 2160, ChartRenderFps: 60, ChartRenderVideoCodec: "h264", ChartRenderQualityTier: "standard", ChartRenderVideoFormat: "mp4", ChartRenderAudioFormat: "aac", ChartRenderConstantBitrate: false } },
+  { id: "archive4k", name: "4K 存档", detail: "3840×2160 · 60 · H.265 / HEVC · 高质量", changes: { ChartRenderWidth: 3840, ChartRenderHeight: 2160, ChartRenderFps: 60, ChartRenderVideoCodec: "hevc", ChartRenderQualityTier: "high", ChartRenderVideoFormat: "mp4", ChartRenderAudioFormat: "aac", ChartRenderConstantBitrate: false } },
   { id: "edit", name: "剪辑用", detail: "1920×1080 · 60 · ProRes · MOV · ALAC", changes: { ChartRenderWidth: 1920, ChartRenderHeight: 1080, ChartRenderFps: 60, ChartRenderVideoCodec: "prores", ChartRenderVideoFormat: "mov", ChartRenderAudioFormat: "alac", ChartRenderConstantBitrate: false } },
-  { id: "preview", name: "快速预览", detail: "1280×720 · 30 · H.264 · 小文件", changes: { ChartRenderWidth: 1280, ChartRenderHeight: 720, ChartRenderFps: 30, ChartRenderVideoCodec: "h264", ChartRenderQualityTier: "small", ChartRenderVideoFormat: "mp4", ChartRenderAudioFormat: "aac", ChartRenderConstantBitrate: false } },
+  { id: "preview", name: "快速预览", detail: "1280×720 · 30 · H.264 / AVC · 小文件", changes: { ChartRenderWidth: 1280, ChartRenderHeight: 720, ChartRenderFps: 30, ChartRenderVideoCodec: "h264", ChartRenderQualityTier: "small", ChartRenderVideoFormat: "mp4", ChartRenderAudioFormat: "aac", ChartRenderConstantBitrate: false } },
 ];
 
 type SettingsHandler = (changes: Partial<SettingsState>) => void;
@@ -406,6 +489,7 @@ function App() {
             {visiblePage === "output" ? <OutputPage {...pageProps} demo={demoMode} onAction={runAction} /> : null}
             {visiblePage === "quality" ? <QualityPage {...pageProps} /> : null}
             {visiblePage === "capture" ? <CapturePage {...pageProps} /> : null}
+            {visiblePage === "presets" ? <PresetsPage {...pageProps} /> : null}
             {visiblePage === "connect" ? <ConnectPage {...pageProps} demo={demoMode} onAction={runAction} /> : null}
             {visiblePage === "tools" ? <ToolsPage {...pageProps} demo={demoMode} onAction={runAction} onOpenDocument={openDocument} /> : null}
           </>}
@@ -519,11 +603,11 @@ function FormatAvailability({ encoders, disabled, onDetect }: { encoders: Encode
   const has = Object.keys(r).length > 0;
   const vendor = (codec: string): string | null => r[`${codec}_nvenc`] ? "NVIDIA" : r[`${codec}_amf`] ? "AMD" : r[`${codec}_qsv`] ? "Intel" : null;
   const rows: Array<{ name: string; ok: boolean; how: string; tip: string }> = [
-    { name: "H.264", ok: true, how: vendor("h264") ? `显卡编码（${vendor("h264")}）` : "CPU 编码", tip: vendor("h264") ? "最快，推荐" : "较慢" },
-    { name: "HEVC / H.265", ok: true, how: vendor("hevc") ? `显卡编码（${vendor("hevc")}）` : "CPU 编码", tip: "文件比 H.264 小" },
+    { name: "H.264 / AVC", ok: true, how: vendor("h264") ? `显卡编码（${vendor("h264")}）` : "CPU 编码", tip: vendor("h264") ? "最快，推荐" : "较慢" },
+    { name: "H.265 / HEVC", ok: true, how: vendor("hevc") ? `显卡编码（${vendor("hevc")}）` : "CPU 编码", tip: "文件比 H.264 / AVC 小" },
     { name: "AV1", ok: Boolean(vendor("av1")), how: vendor("av1") ? `显卡编码（${vendor("av1")}）` : r.libsvtav1 || r["libaom-av1"] ? "CPU 编码" : "不可用", tip: vendor("av1") ? "体积最小" : "这块显卡不支持 AV1 显卡编码（需要 RTX 40 / RDNA 3 / Intel Arc），渲染会慢一些" },
     { name: "ProRes", ok: Boolean(r.prores_aw), how: r.prores_aw ? "CPU 编码" : "不可用", tip: "给剪辑软件用" },
-    { name: "H.266", ok: false, how: r.libvvenc ? "CPU 编码" : "不可用", tip: "实验性，非常慢" },
+    { name: "H.266 / VVC", ok: false, how: r.libvvenc ? "CPU 编码" : "不可用", tip: "实验性，非常慢" },
   ];
   const noVendor = has && !["nvenc", "amf", "qsv"].some((suffix) => Object.keys(r).some((k) => k.endsWith(`_${suffix}`) && r[k]));
   const amdIntelMissing = has && !Object.keys(r).some((k) => (k.endsWith("_amf") || k.endsWith("_qsv")) && r[k]);
@@ -552,7 +636,7 @@ function RenderPage({ state, offline, viewer, demo, onSettings, onNavigate, onSt
   const percent = Math.round(Math.max(0, Math.min(1, progress.value)) * 1000) / 10;
   const terminal = getRenderResult(state.render);
   const settings = state.settings;
-  const predicted = predictEncoder(settings, state.encoders);
+  const predicted = predictEncoder(settings, state.encoders, state.hardwareFallback?.blocked);
   const estimate = estimateSize(state);
   const projected = projectedSize(state);
   const seconds = renderSeconds(state);
@@ -729,7 +813,7 @@ function QualityPage({ state, onSettings, locked }: { state: WebUiState; onSetti
   const isProRes = codec === "prores";
   const isVvc = codec === "vvc";
   const tier = normalizedTier(s);
-  const predicted = predictEncoder(s, state.encoders);
+  const predicted = predictEncoder(s, state.encoders, state.hardwareFallback?.blocked);
   const family = encoderFamily(predicted);
   const qLabel = family ? QUALITY_LABEL[family] : "—";
   const detailed = s.ChartRenderDetailedEncoderSettings;
@@ -756,8 +840,17 @@ function QualityPage({ state, onSettings, locked }: { state: WebUiState; onSetti
   const encoderNote = predicted === null
     ? (state.encoders.status === "detecting" ? "正在检测这台电脑能用的编码器…" : "还没有编码器检测结果。")
     : predicted === "none"
-      ? `这台电脑没有可用的 ${isVvc ? "H.266" : "AV1"} 编码器，渲染会失败，请换一种格式。`
-      : `这台电脑将使用：${encoderLabels[predicted] ?? predicted}${fellBack ? "。没有可用的显卡编码器，改用 CPU（较慢）" : ""}。`;
+      ? `这台电脑没有可用的 ${isVvc ? "H.266 / VVC" : "AV1"} 编码器，渲染会失败，请换一种格式。`
+      : `这台电脑将使用：${encoderLabels[predicted] ?? predicted}${fellBack ? ((state.hardwareFallback?.blocked.length ?? 0) > 0 ? "。显卡编码在这台电脑上中途出错过，改用 CPU（较慢）；更新显卡驱动后可以在总览页“重新检测”再试" : "。没有可用的显卡编码器，改用 CPU（较慢）") : ""}。`;
+  // AMD / Intel: quality-targeted (QVBR / ICQ) or plain VBR. "auto" mirrors ChartRenderHardwareFallback.ResolveMode.
+  const hwFallback = state.hardwareFallback ?? { intelBeforeQvbr: false, qualityFailed: [], blocked: [] };
+  const rateMode = (s.ChartRenderHardwareRateMode || "auto").toLowerCase();
+  const qvbrFailed = predicted != null && hwFallback.qualityFailed.includes(predicted);
+  const oldIntel = family === "qsv" && hwFallback.intelBeforeQvbr;
+  const autoRate = qvbrFailed || oldIntel ? "普通码率" : "按画质";
+  // Same condition as FfmpegEncoder.ChooseHardwareVbr's qualityPath: CBR and a manual bitrate are
+  // bitrate-driven already, so the rate mode does nothing there.
+  const rateModeApplies = !s.ChartRenderConstantBitrate && (tier !== "custom" || s.ChartRenderBitrateMbps <= 0);
   const custom = tier === "custom";
   const tierValue = (id: string) => tierQuality(state, family, id);
   const setDetailed = (value: boolean) => onSettings(value
@@ -771,9 +864,9 @@ function QualityPage({ state, onSettings, locked }: { state: WebUiState; onSetti
   return <>
     <LockedNote state={state} />
     <Panel title="视频编码格式">
-      <ChipSetting label="格式" value={codec} options={[["h264", "H.264（推荐）"], ["hevc", "HEVC"], ["av1", "AV1"], ["prores", "ProRes"], ["vvc", "H.266（实验性）"]]} onChange={(value) => onSettings({ ChartRenderVideoCodec: value })} disabled={locked} />
+      <ChipSetting label="格式" value={codec} options={[["h264", "H.264 / AVC（推荐）"], ["hevc", "H.265 / HEVC"], ["av1", "AV1"], ["prores", "ProRes"], ["vvc", "H.266 / VVC（实验性）"]]} onChange={(value) => onSettings({ ChartRenderVideoCodec: value })} disabled={locked} />
       <InfoBlock text={encoderNote} />
-      {isVvc ? <div className="settings-note warning-note">H.266 是实验性格式：只能 CPU 编码，1080p60 大约每秒几帧，大多数播放器和网站打不开，仅供尝鲜。</div> : null}
+      {isVvc ? <div className="settings-note warning-note">H.266 / VVC 是实验性格式：只能 CPU 编码，1080p60 大约每秒几帧，大多数播放器和网站打不开，仅供尝鲜。</div> : null}
       {isProRes ? <div className="settings-note">ProRes 文件很大，适合导入剪辑软件；会自动使用 MOV，FLAC 会改为 ALAC。</div> : null}
     </Panel>
     <Panel title="画质" hint={renderSeconds(state) != null ? `按当前谱面 ${formatDuration(renderSeconds(state) ?? 0)}${s.ChartRenderUseSelectedRange && state.chart.selectionSeconds > 0 ? "（选中段落）" : ""}估算` : "加载谱面后显示大小估算"}>
@@ -809,6 +902,12 @@ function QualityPage({ state, onSettings, locked }: { state: WebUiState; onSetti
           <ChipSetting label="硬件编码器" value={s.ChartRenderHardwareEncoder.toLowerCase()} options={[["auto", "自动"], ["nvidia", "NVIDIA"], ["amd", "AMD"], ["intel", "Intel"]]} disabledOptions={disabledVendors} onChange={(value) => onSettings({ ChartRenderHardwareEncoder: value })} disabled={locked} />
           <ChipSetting label="编码速度" description="越往右越慢，同样大小下画质越好" value={hwAuto ? "auto" : hwPreset} options={[["auto", `${autoLabel}（${autoSpeed.hardware}）`], ...HW_PRESETS]} onChange={(value) => onSettings({ ChartRenderHardwarePreset: value })} disabled={locked} />
           {family === "amf" || family === "qsv" ? <div className="settings-note">AMD / Intel 会把 p1–p7 换算成各自的速度档位。</div> : null}
+          {(family === "amf" || family === "qsv") && rateModeApplies ? <>
+            <ChipSetting label="码率模式（AMD / Intel）" description="按画质：画面简单时文件更小；普通码率：老显卡也稳定" value={rateMode} options={[["auto", `自动（${autoRate}）`], ["quality", "按画质（QVBR / ICQ）"], ["vbr", "普通码率（VBR）"]]} onChange={(value) => onSettings({ ChartRenderHardwareRateMode: value })} disabled={locked} />
+            {qvbrFailed ? <div className={`settings-note${rateMode === "quality" ? " warning-note" : ""}`}>这台电脑上 QVBR 曾在渲染中途出错，不建议使用。{rateMode === "auto" ? "“自动”已改用普通码率。" : ""}更新显卡驱动后，可以在总览页“重新检测”再试。</div>
+              : oldIntel ? <div className={`settings-note${rateMode === "quality" ? " warning-note" : ""}`}>这块 Intel 核显早于第 6 代，不完整支持 QVBR，渲染可能中途失败。{rateMode === "auto" ? "“自动”会使用普通码率。" : "建议改回“自动”或“普通码率”。"}</div>
+              : null}
+          </> : null}
         </> : null}
         {(device === "cpu" || fellBack) && !isProRes ? <>
           <ChipSetting label={device === "cpu" ? "编码速度" : "CPU 编码速度"} description="越往右越慢，同样大小下画质越好" value={cpuAuto ? "auto" : cpuPreset} options={[["auto", `${isVvc ? "自动" : autoLabel}（${isVvc ? "faster" : autoSpeed.cpu}）`] as [string, string], ...(isVvc ? ["faster", "fast", "medium", "slow", "slower"] : CPU_PRESETS).map((p) => [p, p] as [string, string])]} onChange={(value) => onSettings({ ChartRenderCpuPreset: value })} disabled={locked} />
@@ -941,26 +1040,78 @@ function ConnectPage({ state, onSettings, demo, onAction }: { state: WebUiState;
 // ---------------------------------------------------------------------------------------------
 // Tools & diagnostics
 
-function ToolsPage({ state, onSettings, locked, demo, onAction, onOpenDocument }: { state: WebUiState; onSettings: SettingsHandler; locked: boolean; demo: boolean; onAction: <T extends object>(path: string, body?: unknown, success?: string) => Promise<T | null>; onOpenDocument: (path: string) => void }) {
-  const [exported, setExported] = React.useState<{ file: string; bytes: number } | null>(null);
-  const [exporting, setExporting] = React.useState(false);
+function PresetsPage({ state, onSettings, locked }: { state: WebUiState; onSettings: SettingsHandler; locked: boolean }) {
   const [importing, setImporting] = React.useState(false);
   const [importText, setImportText] = React.useState("");
-  const ws = state.workspace;
-  const exportDiagnostics = async () => {
-    if (demo) {
-      setExported({ file: "AETC-诊断包-20261122-183000.zip", bytes: 2.4 * 1024 * 1024 });
+  const [presetName, setPresetName] = React.useState("");
+  const userPresets = parseUserPresets(state.settings.ChartRenderUserPresets);
+  const hiddenBuiltIns = parseHiddenPresets(state.settings.ChartRenderHiddenPresets);
+  const builtInPresets = RENDER_PRESETS.filter((preset) => !hiddenBuiltIns.includes(preset.id));
+
+  const sharePreset = (name: string, changes: Partial<SettingsState>) => {
+    void copyText(encodeShareSettings(changes), "分享码", `已复制预设「${name}」的分享码`);
+  };
+  const describeChanges = (changes: Partial<SettingsState>) => {
+    const width = changes.ChartRenderWidth ?? state.settings.ChartRenderWidth;
+    const height = changes.ChartRenderHeight ?? state.settings.ChartRenderHeight;
+    const fps = changes.ChartRenderFps ?? state.settings.ChartRenderFps;
+    const codec = (changes.ChartRenderVideoCodec ?? state.settings.ChartRenderVideoCodec).toLowerCase();
+    const tier = changes.ChartRenderQualityTier ?? state.settings.ChartRenderQualityTier;
+    const codecText = labelFor("ChartRenderVideoCodec", codec).replace(/（.*）/, "");
+    const tierText = tier === "custom" ? "自定义画质" : `${TIERS.find((item) => item.id === tier)?.name ?? tier}档`;
+    return `${width}×${height} · ${fps} 帧/秒 · ${codecText} · ${tierText}`;
+  };
+  const applyPreset = (name: string, changes: Partial<SettingsState>) => {
+    onSettings(changes);
+    Message.success(`已应用预设：${name}`);
+  };
+  const savePreset = () => {
+    const name = presetName.trim().slice(0, USER_PRESET_NAME_LIMIT);
+    if (!name) {
+      Message.warning("先给预设起个名字");
       return;
     }
-    setExporting(true);
-    const result = await onAction<{ file: string; bytes: number }>("/api/diagnostics/export", undefined, "诊断包已导出");
-    setExporting(false);
-    if (result?.file) setExported({ file: result.file, bytes: result.bytes });
+
+    const next = [...userPresets];
+    const index = next.findIndex((preset) => preset.name === name);
+    if (index >= 0) {
+      if (!window.confirm(`已有同名预设「${name}」，覆盖它？`)) {
+        return;
+      }
+
+      next[index] = { name, changes: pickShareSettings(state.settings) };
+    } else {
+      if (next.length >= USER_PRESET_LIMIT) {
+        Message.warning(`最多保存 ${USER_PRESET_LIMIT} 个预设，先删掉一些。`);
+        return;
+      }
+
+      next.push({ name, changes: pickShareSettings(state.settings) });
+    }
+
+    onSettings({ ChartRenderUserPresets: JSON.stringify(next) });
+    setPresetName("");
+    Message.success(`已保存预设：${name}`);
   };
-  const shareCode = () => {
-    const data: Record<string, unknown> = { v: 1 };
-    SHARE_KEYS.forEach((key) => { data[key] = state.settings[key]; });
-    return `AETC1:${btoa(unescape(encodeURIComponent(JSON.stringify(data))))}`;
+  const deletePreset = (name: string) => {
+    if (!window.confirm(`删除预设「${name}」？`)) {
+      return;
+    }
+
+    onSettings({ ChartRenderUserPresets: JSON.stringify(userPresets.filter((preset) => preset.name !== name)) });
+    Message.success(`已删除预设：${name}`);
+  };
+  const hideBuiltIn = (preset: { id: string; name: string }) => {
+    if (hiddenBuiltIns.includes(preset.id)) {
+      return;
+    }
+
+    onSettings({ ChartRenderHiddenPresets: JSON.stringify([...hiddenBuiltIns, preset.id]) });
+    Message.success(`已隐藏内置预设：${preset.name}`);
+  };
+  const restoreBuiltIns = () => {
+    onSettings({ ChartRenderHiddenPresets: "[]" });
+    Message.success("已恢复内置预设");
   };
   const importCode = () => {
     try {
@@ -976,20 +1127,77 @@ function ToolsPage({ state, onSettings, locked, demo, onAction, onOpenDocument }
       Message.error(`导入失败：${error instanceof Error ? error.message : "格式不对"}`);
     }
   };
+
+  return <>
+    <Panel title="内置预设" hint="随版本更新，不能删除；可以隐藏，之后在这里恢复。">
+      {builtInPresets.length === 0 ? <div className="settings-note">内置预设已全部隐藏。</div> : null}
+      {builtInPresets.map((preset) => (
+        <div className="tool-row" key={preset.id}>
+          <IconSettings />
+          <div><strong>{preset.name}</strong><span>{preset.detail}</span></div>
+          <div className="button-row">
+            <Button className="secondary-button" disabled={locked} onClick={() => applyPreset(preset.name, preset.changes)}>应用</Button>
+            <Button className="secondary-button" onClick={() => sharePreset(preset.name, preset.changes)}>分享</Button>
+            <Button className="secondary-button" disabled={locked} onClick={() => hideBuiltIn(preset)}>隐藏</Button>
+          </div>
+        </div>
+      ))}
+      {hiddenBuiltIns.length > 0 ? <div className="tool-row"><IconUndo /><div><strong>恢复内置预设</strong><span>已隐藏 {hiddenBuiltIns.length} 个。</span></div><Button className="secondary-button" disabled={locked} onClick={restoreBuiltIns}>恢复</Button></div> : null}
+    </Panel>
+    <Panel title="我的预设" hint={`最多 ${USER_PRESET_LIMIT} 个，只含渲染设置。`}>
+      {userPresets.length === 0 ? <div className="settings-note">还没有保存的预设。调好设置后，在下面起个名字保存。</div> : null}
+      {userPresets.map((preset) => (
+        <div className="tool-row" key={preset.name}>
+          <IconLink />
+          <div><strong>{preset.name}</strong><span>{describeChanges(preset.changes)}</span></div>
+          <div className="button-row">
+            <Button className="secondary-button" disabled={locked} onClick={() => applyPreset(preset.name, preset.changes)}>应用</Button>
+            <Button className="secondary-button" onClick={() => sharePreset(preset.name, preset.changes)}>分享</Button>
+            <Button className="danger-outline" disabled={locked} onClick={() => deletePreset(preset.name)}>删除</Button>
+          </div>
+        </div>
+      ))}
+      <div className="tool-row">
+        <IconCopy />
+        <div><strong>保存当前设置为预设</strong><span>保存分辨率、编码器、画质、捕获方式等；不含路径、快捷键和设备信息。</span></div>
+        <div className="button-row">
+          <input className="preset-name-input" value={presetName} maxLength={USER_PRESET_NAME_LIMIT} placeholder="预设名称" disabled={locked} onChange={(event) => setPresetName(event.target.value)} />
+          <Button className="primary-button" disabled={locked} onClick={savePreset}>保存</Button>
+        </div>
+      </div>
+    </Panel>
+    <Panel title="分享与导入">
+      <div className="tool-row"><IconLink /><div><strong>分享当前设置</strong><span>只包含渲染设置，不含路径、快捷键和设备信息。</span></div><div className="button-row"><Button className="secondary-button" onClick={() => void copyText(encodeShareSettings(state.settings), "分享码", "分享码已复制")}>复制分享码</Button><Button className="secondary-button" disabled={locked} onClick={() => setImporting(true)}>导入</Button></div></div>
+      {importing ? <div className="import-box"><textarea value={importText} onChange={(event) => setImportText(event.target.value)} placeholder="粘贴别人发给你的分享码（以 AETC1: 开头）" /><div className="button-row"><Button className="secondary-button" onClick={() => setImporting(false)}>取消</Button><Button className="primary-button" onClick={importCode}>导入</Button></div></div> : null}
+    </Panel>
+  </>;
+}
+
+function ToolsPage({ state, onSettings, locked, demo, onAction, onOpenDocument }: { state: WebUiState; onSettings: SettingsHandler; locked: boolean; demo: boolean; onAction: <T extends object>(path: string, body?: unknown, success?: string) => Promise<T | null>; onOpenDocument: (path: string) => void }) {
+  const [exported, setExported] = React.useState<{ file: string; bytes: number } | null>(null);
+  const [exporting, setExporting] = React.useState(false);
+  const ws = state.workspace;
+  const exportDiagnostics = async () => {
+    if (demo) {
+      setExported({ file: "AETC-诊断包-20261122-183000.zip", bytes: 2.4 * 1024 * 1024 });
+      return;
+    }
+    setExporting(true);
+    const result = await onAction<{ file: string; bytes: number }>("/api/diagnostics/export", undefined, "诊断包已导出");
+    setExporting(false);
+    if (result?.file) setExported({ file: result.file, bytes: result.bytes });
+  };
   return <>
     <Panel title="遇到问题">
-      <div className="tool-row"><IconExport /><div><strong>导出诊断包</strong><span>打包最近的渲染日志、游戏日志、电脑和编码器信息、日志分析指南。整包发给 AI 或开发者即可；令牌和用户名已去掉。</span></div><Button className="primary-button" loading={exporting} onClick={exportDiagnostics}>导出</Button></div>
-      {exported ? <div className="info-block"><IconCheckCircle /><span>已导出 {exported.file}（{formatBytes(exported.bytes)}）。可以直接发给 AI，并说一句“请按诊断包里的《日志分析指南》分析问题”。<span className="button-row">{demo ? null : <a className="link-button" href={diagnosticsDownloadUrl(exported.file)}>下载到这台设备</a>}<button type="button" className="link-button" onClick={() => demo ? Message.info("演示状态：会打开诊断包所在文件夹。") : onAction("/api/folders/open", { target: "diagnostics" }, "")}>打开所在文件夹</button></span></span></div> : null}
+      <div className="tool-row"><IconExport /><div><strong>导出诊断包</strong><span>打包最近的渲染日志、游戏日志、电脑和编码器信息、日志分析指南。日志都存成 .txt（网页版 AI 一般不支持 .log），也可以直接传合并好的「05-诊断报告.txt」；令牌和用户名已去掉。</span></div><Button className="primary-button" loading={exporting} onClick={exportDiagnostics}>导出</Button></div>
+      {exported ? <div className="info-block"><IconCheckCircle /><span>已导出 {exported.file}（{formatBytes(exported.bytes)}）。可以直接发给 AI：优先传包里的「05-诊断报告.txt」，并说一句“请按里面的《日志分析指南》分析问题”。<span className="button-row">{demo ? null : <a className="link-button" href={diagnosticsDownloadUrl(exported.file)}>下载到这台设备</a>}<button type="button" className="link-button" onClick={() => demo ? Message.info("演示状态：会打开诊断包所在文件夹。") : onAction("/api/folders/open", { target: "diagnostics" }, "")}>打开所在文件夹</button></span></span></div> : null}
       <SettingSwitch label="诊断模式" description="日志记录得更详细，渲染完保留临时文件方便检查。排查问题时再打开，平时关着。" value={state.settings.ChartRenderDiagnosticMode} onChange={(value) => onSettings({ ChartRenderDiagnosticMode: value })} disabled={locked} />
     </Panel>
     <Panel title="空间">
       <div className="tool-row"><IconStorage /><div><strong>工作区</strong><span>临时文件 {ws ? formatBytes(ws.tempBytes) : "—"}{ws && ws.tempFolders > 0 ? `（${ws.tempFolders} 个文件夹）` : ""} · 日志 {ws ? `${ws.logFiles} 份 ${formatBytes(ws.logBytes)}` : "—"}</span></div><Button className="secondary-button" disabled={locked || !ws || ws.tempFolders === 0} onClick={() => { if (window.confirm("清理本 Mod 的临时文件，包括诊断模式保留的文件？")) void onAction("/api/workspace/clean", undefined, "临时文件已清理"); }}>清理临时文件</Button></div>
     </Panel>
-    <Panel title="预设与分享">
-      {RENDER_PRESETS.map((preset) => <div className="tool-row" key={preset.id}><IconSettings /><div><strong>{preset.name}</strong><span>{preset.detail}</span></div><Button className="secondary-button" disabled={locked} onClick={() => { onSettings(preset.changes); Message.success(`已应用预设：${preset.name}`); }}>应用</Button></div>)}
-      <div className="tool-row"><IconLink /><div><strong>分享设置</strong><span>只包含渲染设置，不含路径、快捷键和设备信息。</span></div><div className="button-row"><Button className="secondary-button" onClick={() => void copyText(shareCode(), "分享码", "分享码已复制")}>复制分享码</Button><Button className="secondary-button" disabled={locked} onClick={() => setImporting(true)}>导入</Button></div></div>
-      {importing ? <div className="import-box"><textarea value={importText} onChange={(event) => setImportText(event.target.value)} placeholder="粘贴别人发给你的分享码（以 AETC1: 开头）" /><div className="button-row"><Button className="secondary-button" onClick={() => setImporting(false)}>取消</Button><Button className="primary-button" onClick={importCode}>导入</Button></div></div> : null}
-      <div className="tool-row"><IconUndo /><div><strong>恢复默认</strong><span>把所有设置恢复成默认值（已记住的设备不受影响）。</span></div><Button className="danger-outline" disabled={locked} onClick={() => { if (window.confirm("把所有设置恢复成默认值？")) void onAction("/api/settings/reset", undefined, "已恢复默认设置"); }}>恢复默认</Button></div>
+    <Panel title="设置">
+      <div className="tool-row"><IconUndo /><div><strong>恢复默认</strong><span>把所有设置恢复成默认值（已记住的设备和已保存的预设不受影响）。</span></div><Button className="danger-outline" disabled={locked} onClick={() => { if (window.confirm("把所有设置恢复成默认值？")) void onAction("/api/settings/reset", undefined, "已恢复默认设置"); }}>恢复默认</Button></div>
     </Panel>
     <Panel title="帮助">
       <div className="tool-row"><IconFile /><div><strong>使用手册</strong><span>在当前 Web 设置服务中打开。</span></div><Button className="secondary-button" onClick={() => onOpenDocument("/docs/manual")}>打开</Button></div>
@@ -1218,20 +1426,20 @@ function CustomSelect({ group, value, options, onChange, disabled, disabledOptio
 function InfoBlock({ text }: { text: string }) { return <div className="info-block"><IconInfoCircle /><span>{text}</span></div>; }
 
 const encoderLabels: Record<string, string> = {
-  h264_nvenc: "H.264 显卡编码（NVIDIA）",
-  hevc_nvenc: "HEVC 显卡编码（NVIDIA）",
+  h264_nvenc: "H.264 / AVC 显卡编码（NVIDIA）",
+  hevc_nvenc: "H.265 / HEVC 显卡编码（NVIDIA）",
   av1_nvenc: "AV1 显卡编码（NVIDIA，需要 RTX 40 系或更新）",
-  h264_amf: "H.264 显卡编码（AMD AMF）",
-  hevc_amf: "HEVC 显卡编码（AMD AMF）",
+  h264_amf: "H.264 / AVC 显卡编码（AMD AMF）",
+  hevc_amf: "H.265 / HEVC 显卡编码（AMD AMF）",
   av1_amf: "AV1 显卡编码（AMD AMF，需要 RDNA 3 或更新）",
-  h264_qsv: "H.264 显卡编码（Intel QSV）",
-  hevc_qsv: "HEVC 显卡编码（Intel QSV）",
+  h264_qsv: "H.264 / AVC 显卡编码（Intel QSV）",
+  hevc_qsv: "H.265 / HEVC 显卡编码（Intel QSV）",
   av1_qsv: "AV1 显卡编码（Intel QSV，需要 Arc 或更新）",
-  libx264: "H.264 CPU 编码（x264）",
-  libx265: "HEVC CPU 编码（x265）",
+  libx264: "H.264 / AVC CPU 编码（x264）",
+  libx265: "H.265 / HEVC CPU 编码（x265）",
   libsvtav1: "AV1 CPU 编码（SVT-AV1，较快）",
   "libaom-av1": "AV1 CPU 编码（libaom，很慢）",
-  libvvenc: "H.266/VVC CPU 编码（VVenC，实验性，很慢）",
+  libvvenc: "H.266 / VVC CPU 编码（VVenC，实验性，很慢）",
   prores_aw: "ProRes 422 HQ",
 };
 const encoderOrder = ["h264_nvenc", "hevc_nvenc", "av1_nvenc", "h264_amf", "hevc_amf", "av1_amf", "h264_qsv", "hevc_qsv", "av1_qsv", "libx264", "libx265", "libsvtav1", "libaom-av1", "libvvenc", "prores_aw"];
@@ -1256,8 +1464,10 @@ function hardwareSuffix(vendor: string): string {
 
 // The encoder FfmpegEncoder will pick for these settings on this computer (same order of fallbacks),
 // or null when nothing is detected yet. "none" when no AV1/VVC encoder works at all.
-function predictEncoder(settings: SettingsState, encoders: EncoderState): string | null {
-  const results = encoders.results;
+// blocked: AMD/Intel encoders that failed mid-render on this PC even with plain VBR; the mod skips them.
+function predictEncoder(settings: SettingsState, encoders: EncoderState, blocked: string[] = []): string | null {
+  const results: Record<string, boolean> = { ...encoders.results };
+  for (const name of blocked) results[name] = false;
   if (Object.keys(results).length === 0) return null;
   const mode = settings.ChartRenderEncoderMode.toLowerCase();
   const forceCpu = mode === "cpu-compatibility";

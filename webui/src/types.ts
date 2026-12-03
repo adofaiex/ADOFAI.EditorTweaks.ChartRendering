@@ -6,6 +6,7 @@ export type PageKey =
   | "output"
   | "quality"
   | "capture"
+  | "presets"
   | "connect"
   | "tools";
 
@@ -49,6 +50,9 @@ export interface SettingsState {
   ChartRenderCompatKeyViewers: boolean;
   ChartRenderUseSelectedRange: boolean;
   ChartRenderCustomMuxArgs: string;
+  ChartRenderUserPresets: string;
+  ChartRenderHiddenPresets: string;
+  ChartRenderHardwareRateMode: string;
   ChartRenderVideoCodec: string;
   ChartRenderHardwareEncoder: string;
   ChartRenderHardwarePreset: string;
@@ -114,6 +118,7 @@ export interface WebUiState {
   settings: SettingsState;
   render: RenderState;
   encoders: EncoderState;
+  hardwareFallback?: { intelBeforeQvbr: boolean; qualityFailed: string[]; blocked: string[] };
   ffmpeg: FfmpegState;
   update: UpdateState;
   quality: QualityState;

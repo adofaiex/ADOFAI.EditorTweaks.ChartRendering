@@ -205,6 +205,23 @@ Patch 点：
 - 音频来自 Unity mixer 的离线输出，不需要靠输入偏移修正。
 - 之前视觉起点和音频起点很小相位差就是由这里暴露出来的。
 
+### 游戏里用真实时钟的效果
+
+`Time.captureFramerate` 只让 `Time.time` / `Time.deltaTime` 按视频帧前进，`Time.unscaledTime` / `unscaledDeltaTime` 仍跟真实时钟走。`ChartRenderUnscaledTimePatch` 把下面这些游戏类里对它们的读取换成渲染时钟（渲染外返回 Unity 原值）：
+
+| 类 | 效果 |
+|---|---|
+| `PlanetSprite` | 星球表面自转 |
+| `PlanetRenderer` | 彩虹星球、Miss 闪光 |
+| `Hitstop` / `Kickback` | 打击停顿、镜头后坐 |
+| `LetterMovement` | 文字装饰的波浪和抖动 |
+| `scrCountdown` | 快速起飞时 “Go!” 文字停留的时间（1.1.3） |
+| `scrDecoration` | 装饰 hitbox 的重复触发间隔（1.1.3） |
+
+故意不改的：conductor 和输入相关的真实时间（`scrConductor`、`scrPlayer`）、只在菜单 / 暂停 / 选关 / 编辑器里出现的效果。谱面事件（移动镜头、移动轨道、屏幕震动 `ffxShakeScreenPlus` 等）用的是 DOTween 默认的缩放时间，本来就跟视频走。
+
+检查方法：用 `ilspycmd` 把 `Assembly-CSharp.dll` 反编译到临时目录，搜 `Time.unscaledTime`、`unscaledDeltaTime`、`realtimeSinceStartup` 和 `SetUpdate(isIndependentUpdate: true)`，看哪些类会出现在谱面播放画面里。
+
 ### 游戏画面捕获后端
 
 游戏画面模式有两种捕获后端，可在设置页选择：
@@ -360,16 +377,9 @@ AudioRenderer 捕获结果
 - `BGcam`
 - `camobj`
 
-它保存旧 target：
+它记录每台当前相机原来的 target（`originalTargets`），然后把三台相机都指向同一个 `RenderTexture(width, height, 24, ARGB32)`。这里的 `width` 和 `height` 来自 `ChartRenderWidth`、`ChartRenderHeight`，并不依赖 `Screen.width` 和 `Screen.height`。
 
-- `oldBgStaticTarget`
-- `oldBgTarget`
-- `oldMainTarget`
-- `oldOverlayActive`
-- `oldQuadActive`
-- `oldQuadTexture`
-
-然后把三台相机都指向同一个 `RenderTexture(width, height, 24, ARGB32)`。这里的 `width` 和 `height` 来自 `ChartRenderWidth`、`ChartRenderHeight`，并不依赖 `Screen.width` 和 `Screen.height`。
+编辑器开始播放后会加载 `scnGame`，`scnGame.Play()` 会调用 `scrCamera.SetupRTCam(true)` 把这几台相机切到游戏自己的 RenderTexture。因此 `RequestFrame` 每帧检查 `scrCamera.instance` 的相机是否变化：变化时恢复旧相机的 target、绑定新相机并重新指向捕获纹理，场景切换（日志里的 `Camera capture rebound after a scene change.`）后不会再冻结在旧画面。
 
 为什么使用官方相机链：
 
@@ -551,12 +561,28 @@ temp_video.mp4 | temp_video.mov
 | 编码器 | 有上限的档位 | 近似无损 |
 | --- | --- | --- |
 | NVENC H.264 / HEVC / AV1 | `-rc vbr -cq <q> -b:v 0 -maxrate <0.9×上限> -bufsize <2×>` | `-rc constqp -qp <q>`（AV1 为 q×4，0–255 刻度） |
-| AMD AMF | `-rc qvbr -qvbr_quality_level <q> -b:v <0.6×上限> -maxrate/-bufsize` | `-rc qvbr` |
-| Intel QSV | `-global_quality <q> -b:v <0.6×上限> -maxrate/-bufsize`（驱动支持时为 QVBR，否则 VBR） | ICQ |
+| AMD AMF（按画质） | `-rc qvbr -qvbr_quality_level <q> -b:v <0.6×上限> -maxrate/-bufsize` | `-rc qvbr` |
+| AMD AMF（普通码率） | `-rc vbr_peak -b:v <0.6×上限> -maxrate <0.9×上限> -bufsize <2×>` | `-rc vbr_peak -b:v <高质量档上限>` |
+| Intel QSV（按画质） | `-global_quality <q> -b:v <0.6×上限> -maxrate/-bufsize`（QVBR） | ICQ |
+| Intel QSV（普通码率） | `-b:v <0.6×上限> -maxrate <0.9×上限> -bufsize <2×>` | `-b:v <高质量档上限>` |
 | libx264 / libx265 | `-crf <q> -maxrate <0.9×上限> -bufsize <2×>` | `-crf <q>` |
 | libsvtav1 | `-crf <q> -svtav1-params mbr=<上限 kbps>` | `-crf <q>` |
 | libaom-av1 | `-crf <q> -b:v <0.5×上限>`（libaom 把它当宽松的平均目标） | `-crf <q> -b:v 0` |
 | libvvenc | `-b:v <0.6×上限>`（没有带上限的画质模式） | `-qp <q>` |
+
+### AMD / Intel 的码率模式和失败回退
+
+AMF / QSV 的“按画质”模式（有上限时是 QVBR，无上限时是 ICQ / QVBR）在真实硬件上没有完整验证。Intel 的 QVBR 从第 6 代核显（Skylake）才有；第 4 代 HD 4400（驱动停在 2015 年）初始化时不报错，跑几百到几千帧后报 `[h264_qsv] Invalid FrameType:0`，退出码 `-1094995529`（1.1.2 实际诊断包）。
+
+`ChartRenderHardwareFallback` 处理这件事：
+
+- 设置 `ChartRenderHardwareRateMode`：`auto`（默认）/ `quality` / `vbr`。属于本机设置，像诊断模式一样从 `Main.Settings` 复制进渲染设置，不进公共 API、分享码和预设。
+- `auto`：这块显卡上“按画质”出过错 → VBR；QSV 且显卡名早于第 6 代 → VBR；否则按画质。第 6 代起的名字是 `HD Graphics 5xx/6xx`（三位数）、`UHD`、`Iris Plus`、`Iris Pro 5xx`、`Iris Xe`、`Arc`；四位数（HD 4400、HD 5500、Iris Pro 5200）、HD 2000–4000、`HD Graphics Family` 和不认识的 Intel 名字都算老的。Unity 只报告它用来渲染的显卡：笔记本上游戏跑在 NVIDIA / AMD 独显时，名字里看不出核显是哪一代，这时保持按画质，出错再靠下面的失败记录降级。
+- 渲染中途视频进程出错，且 stderr 最后 12 行里有不含 warning 的 `<编码器> @` 行（`[h264_qsv @`、`[enc:h264_qsv @`、`[vost#0:0/h264_qsv @` 都算；FFmpeg 以 `-loglevel warning` 运行，启动时的编码器警告不能算），同时没有 `No space left` / `Disk full` / `Error writing` / `Broken pipe` 时，按“显卡厂商/名称 + 编码器 + 模式”记进 `ChartRenderHardwareFailures`：按画质失败 → 下次用 VBR；VBR 也失败 → 这个编码器在本机被跳过，自动模式改用下一个或 CPU。错误信息开头会说明原因。
+- 恒定比特率或手动码率（模式记为 `bitrate`）出错只提示、不记录：QSV 的 CBR 带 `-low_delay_brc`，老驱动不支持，不能因此把档位的普通码率也一起禁掉。
+- 自定义档位、码率填 0（按画质值编码）落到普通码率时，画质值无法生效，平均码率按高质量档上限（和近似无损档的普通码率一样），不会掉到按分辨率自动推荐的较低码率。设置页的“码率模式”只在它起作用时显示（非 CBR，且不是自定义档位手填码率）。
+- Unity 拿不到驱动版本，所以失败记录不会随驱动更新自动失效；总览页“重新检测”会清空它。“恢复默认”不清空（它记录的是这台电脑的情况）。
+- NVENC 已实测，不参与。
 
 编码器的实际限制取上限的 90%：同一段噪点画面上 NVENC 和 x264 会超出 `-maxrate` 9–10%，取 90% 后实测 x264 23.6 / NVENC 24.2 Mbps（上限 24）。libaom 超得更多，所以只给 50%。AMD / Intel 的参数在真实硬件上还没验证。
 

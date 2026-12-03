@@ -39,6 +39,17 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
         private string effectiveVideoCodec = ChartRenderOptionValues.VideoCodecH264;
         // The hardware encoder actually chosen for this render; empty when the CPU encoder is used.
         private string effectiveHardwareEncoder = string.Empty;
+        private readonly string hardwareRateMode;
+
+        // The hardware encoder actually used (empty for CPU encoders).
+        public string EffectiveHardwareEncoder => effectiveHardwareEncoder;
+
+        // For AMF/QSV: "quality" (QVBR/ICQ), "vbr" (plain VBR in place of a quality mode) or "bitrate"
+        // (CBR or a manual bitrate, where the rate mode does not apply).
+        public string HardwareRateMode { get; private set; } = string.Empty;
+
+        // The video process exited with an error that FFmpeg attributed to the hardware encoder.
+        public bool HardwareEncoderFailed { get; private set; }
         // Guards the process field, which a worker thread swaps (video -> mux -> null) while the
         // main thread may call Abort to cancel.
         private readonly object processLock = new object();
@@ -77,7 +88,8 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
             string cpuPreset = ChartRenderOptionValues.PresetFollowEncoderMode,
             bool constantBitrate = false,
             string hardwareEncoder = ChartRenderOptionValues.HardwareEncoderAuto,
-            string qualityTier = ChartRenderQualityTiers.Custom)
+            string qualityTier = ChartRenderQualityTiers.Custom,
+            string hardwareRateMode = ChartRenderHardwareFallback.ModeAuto)
         {
             this.ffmpegPath = ffmpegPath;
             this.tempVideoPath = tempVideoPath;
@@ -101,6 +113,7 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
             this.constantBitrate = constantBitrate;
             this.hardwareEncoder = ChartRenderOptionValues.NormalizeHardwareEncoder(hardwareEncoder);
             this.qualityTier = ChartRenderQualityTiers.Normalize(qualityTier);
+            this.hardwareRateMode = ChartRenderHardwareFallback.NormalizeMode(hardwareRateMode);
         }
 
         private readonly string qualityTier;
@@ -649,20 +662,60 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
         {
             string preset = GetAmfPreset(codec);
             effectiveHardwareEncoder = encoder;
-            EncoderName = encoder + " " + preset;
+            bool vbr = ChooseHardwareVbr(encoder);
+            EncoderName = encoder + " " + preset + (vbr ? " VBR" : string.Empty);
             Main.Log("Chart renderer using " + encoder + " preset " + preset + ".");
             return "-c:v " + encoder + " -usage transcoding -quality " + preset
-                + " " + GetAmfBitrateArguments() + " -g " + GetGopSize();
+                + " " + GetAmfBitrateArguments(vbr) + " -g " + GetGopSize();
         }
 
         private string GetQsvArguments(string encoder, string codec)
         {
             string preset = GetQsvPreset();
             effectiveHardwareEncoder = encoder;
-            EncoderName = encoder + " " + preset;
+            bool vbr = ChooseHardwareVbr(encoder);
+            EncoderName = encoder + " " + preset + (vbr ? " VBR" : string.Empty);
             Main.Log("Chart renderer using " + encoder + " preset " + preset + ".");
             return "-c:v " + encoder + " -preset " + preset
-                + " " + GetQsvBitrateArguments(codec) + " -g " + GetGopSize();
+                + " " + GetQsvBitrateArguments(codec, vbr) + " -g " + GetGopSize();
+        }
+
+        // AMF/QSV: whether the quality-targeted mode (QVBR / ICQ) is replaced by plain VBR this time.
+        // Only matters when the render would use a quality mode (a tier, or custom quality without a
+        // bitrate); CBR and a manual bitrate are VBR-style already.
+        private bool ChooseHardwareVbr(string encoder)
+        {
+            bool qualityPath = !UsesConstantBitrate() && (UsesTier() || UsesConstantQuality());
+            string mode = ChartRenderHardwareFallback.ResolveMode(encoder, hardwareRateMode);
+            bool vbr = !qualityPath || mode == ChartRenderHardwareFallback.ModeVbr;
+            HardwareRateMode = !qualityPath ? ChartRenderHardwareFallback.ModeBitrate
+                : vbr ? ChartRenderHardwareFallback.ModeVbr
+                : ChartRenderHardwareFallback.ModeQuality;
+            if (qualityPath)
+            {
+                string reason = hardwareRateMode != ChartRenderHardwareFallback.ModeAuto ? "chosen in settings"
+                    : ChartRenderHardwareFallback.HasFailed(encoder, ChartRenderHardwareFallback.ModeQuality) ? "quality mode failed here before"
+                    : vbr ? "Intel graphics older than 6th gen (" + ChartRenderHardwareFallback.GpuName + ")"
+                    : "default";
+                ChartRenderDiagnostics.Log("Hardware rate control: " + (vbr ? "vbr" : "quality") + " (" + reason + ").");
+            }
+
+            return vbr;
+        }
+
+        // Average bitrate used in place of a quality mode that has no cap (near-lossless tier, or
+        // custom quality without a bitrate): the high tier's cap, which is generous.
+        private int UncappedVbrAverageMbps()
+        {
+            int high = ChartRenderQualityTiers.CapMbps(ChartRenderQualityTiers.High, effectiveVideoCodec, width, height, fps);
+            return high > 0 ? high : GetTargetBitrateMbps();
+        }
+
+        private static string VbrArguments(int averageMbps)
+        {
+            return "-b:v " + averageMbps + "M"
+                + " -maxrate " + ChartRenderBitratePresets.GetMaxRateMbps(averageMbps) + "M"
+                + " -bufsize " + ChartRenderBitratePresets.GetBufferSizeMbps(averageMbps) + "M";
         }
 
         private string GetH264EncoderArguments()
@@ -1066,7 +1119,7 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
             return ChartRenderBitratePresets.ResolveTargetBitrateMbps(configuredBitrateMbps, width, height, fps);
         }
 
-        private string GetAmfBitrateArguments()
+        private string GetAmfBitrateArguments(bool vbr)
         {
             if (UsesConstantBitrate())
             {
@@ -1074,6 +1127,14 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
                 return "-rc cbr -b:v " + target + "M"
                     + " -maxrate " + target + "M"
                     + " -bufsize " + ChartRenderBitratePresets.GetBufferSizeMbps(target) + "M";
+            }
+
+            if (UsesTier() && vbr)
+            {
+                int cap = TierCapMbps();
+                return cap > 0
+                    ? "-rc vbr_peak -b:v " + TierAverageMbps(cap) + "M" + CapArguments(cap)
+                    : "-rc vbr_peak " + VbrArguments(UncappedVbrAverageMbps());
             }
 
             if (UsesTier())
@@ -1084,10 +1145,17 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
                 return cap > 0 ? qvbr + " -b:v " + TierAverageMbps(cap) + "M" + CapArguments(cap) : qvbr;
             }
 
-            if (UsesConstantQuality())
+            if (UsesConstantQuality() && !vbr)
             {
                 // QVBR is AMD's quality-targeted mode; its level uses the same 0-51 range as CRF.
                 return "-rc qvbr -qvbr_quality_level " + ClampCrf();
+            }
+
+            if (UsesConstantQuality())
+            {
+                // Custom quality without a bitrate, in VBR: the quality value cannot be honoured, so
+                // use the same generous average as the near-lossless tier instead of the low default.
+                return "-rc vbr_peak " + VbrArguments(UncappedVbrAverageMbps());
             }
 
             int vbrTarget = GetTargetBitrateMbps();
@@ -1096,7 +1164,7 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
                 + " -bufsize " + ChartRenderBitratePresets.GetBufferSizeMbps(vbrTarget) + "M";
         }
 
-        private string GetQsvBitrateArguments(string codec)
+        private string GetQsvBitrateArguments(string codec, bool vbr)
         {
             if (UsesConstantBitrate())
             {
@@ -1107,13 +1175,23 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
                     + " -low_delay_brc 1";
             }
 
+            if (UsesTier() && vbr)
+            {
+                // Plain VBR: every QSV generation supports it. Average 60% of the cap, peak at the cap.
+                int cap = TierCapMbps();
+                return cap > 0
+                    ? "-b:v " + TierAverageMbps(cap) + "M" + CapArguments(cap)
+                    : VbrArguments(UncappedVbrAverageMbps());
+            }
+
             if (UsesTier())
             {
                 int cap = TierCapMbps();
                 if (cap > 0)
                 {
-                    // global_quality with a max rate selects QVBR where the driver supports it and
-                    // plain VBR otherwise; both stay under the cap. Not yet verified on Intel hardware.
+                    // global_quality with a max rate selects QVBR (6th-gen Intel graphics and later).
+                    // Older ones accept it and then fail mid-render; ChartRenderHardwareFallback
+                    // sends them to plain VBR above.
                     return "-global_quality " + TierQuality("qsv") + " -b:v " + TierAverageMbps(cap) + "M" + CapArguments(cap);
                 }
 
@@ -1121,11 +1199,17 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
                 return codec == ChartRenderOptionValues.VideoCodecH264 ? icq + " -look_ahead 1" : icq;
             }
 
-            if (UsesConstantQuality())
+            if (UsesConstantQuality() && !vbr)
             {
                 // Intel's ICQ mode. The look-ahead option is only exposed by h264_qsv.
                 string args = "-global_quality " + ClampCrf();
                 return codec == ChartRenderOptionValues.VideoCodecH264 ? args + " -look_ahead 1" : args;
+            }
+
+            if (UsesConstantQuality())
+            {
+                // Custom quality without a bitrate, in VBR: see GetAmfBitrateArguments.
+                return VbrArguments(UncappedVbrAverageMbps());
             }
 
             int vbrTarget = GetTargetBitrateMbps();
@@ -1260,6 +1344,12 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
         // Live probe once per game session, shared with the settings page's encoder detection.
         private bool IsEncoderAvailable(string encoder)
         {
+            if (ChartRenderHardwareFallback.IsEncoderBlocked(encoder))
+            {
+                ChartRenderDiagnostics.Log("Encoder " + encoder + " skipped: it failed mid-render on this graphics card even with plain VBR.");
+                return false;
+            }
+
             bool available = ChartEncoderCapabilities.IsAvailable(ffmpegPath, encoder);
             ChartRenderDiagnostics.Log("Encoder probe " + encoder + ": " + (available ? "available" : "unavailable") + ".");
             return available;
@@ -1375,10 +1465,50 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
             }
 
             string detail = BuildProcessFailureDetail(string.Empty, stderr);
+            if (exitCode.Length > 0 && IsHardwareEncoderError(stderr))
+            {
+                HardwareEncoderFailed = true;
+            }
+
             ChartRenderDiagnostics.Log(message + exitCode + detail);
             return inner == null
                 ? new InvalidOperationException(message + exitCode + detail)
                 : new InvalidOperationException(message + exitCode + detail, inner);
+        }
+
+        // Whether FFmpeg's exit was caused by the hardware encoder itself. FFmpeg prefixes the
+        // encoder's messages with "[<encoder> @ 0x...]", but runs at -loglevel warning, so AMF/QSV
+        // start-up warnings carry the same prefix. Only a non-warning encoder line near the end of the
+        // output counts, and a full disk or a failed write never blames the GPU.
+        private bool IsHardwareEncoderError(string stderr)
+        {
+            if (effectiveHardwareEncoder.Length == 0 || string.IsNullOrEmpty(stderr))
+            {
+                return false;
+            }
+
+            if (stderr.IndexOf("No space left", StringComparison.OrdinalIgnoreCase) >= 0
+                || stderr.IndexOf("Disk full", StringComparison.OrdinalIgnoreCase) >= 0
+                || stderr.IndexOf("Error writing", StringComparison.OrdinalIgnoreCase) >= 0
+                || stderr.IndexOf("Broken pipe", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                return false;
+            }
+
+            // Matches "[h264_qsv @ ...]", "[enc:h264_qsv @ ...]" and "[vost#0:0/h264_qsv @ ...]".
+            string prefix = effectiveHardwareEncoder + " @";
+            string[] lines = stderr.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+            for (int i = lines.Length - 1, seen = 0; i >= 0 && seen < 12; i--, seen++)
+            {
+                string line = lines[i];
+                if (line.IndexOf(prefix, StringComparison.Ordinal) >= 0
+                    && line.IndexOf("warning", StringComparison.OrdinalIgnoreCase) < 0)
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         private void RunMuxProcess(string arguments)

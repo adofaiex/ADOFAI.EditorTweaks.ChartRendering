@@ -74,6 +74,7 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.WebUi
                 },
                 ["settings"] = BuildSettings(Main.Settings),
                 ["encoders"] = Features.ChartRendering.ChartEncoderCapabilities.BuildState(),
+                ["hardwareFallback"] = Features.ChartRendering.ChartRenderHardwareFallback.BuildState(),
                 ["ffmpeg"] = Features.ChartRendering.ChartFfmpegInstaller.BuildState(),
                 ["update"] = Features.ChartRendering.ChartUpdateChecker.BuildState(),
                 ["render"] = BuildRenderState(renderTask),
@@ -280,6 +281,9 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.WebUi
                 ["ChartRenderCompatKeyViewers"] = settings.ChartRenderCompatKeyViewers,
                 ["ChartRenderUseSelectedRange"] = settings.ChartRenderUseSelectedRange,
                 ["ChartRenderCustomMuxArgs"] = settings.ChartRenderCustomMuxArgs ?? string.Empty,
+                ["ChartRenderUserPresets"] = settings.ChartRenderUserPresets ?? string.Empty,
+                ["ChartRenderHiddenPresets"] = settings.ChartRenderHiddenPresets ?? string.Empty,
+                ["ChartRenderHardwareRateMode"] = settings.ChartRenderHardwareRateMode ?? "auto",
                 ["FfmpegCustomPath"] = settings.FfmpegCustomPath ?? string.Empty
             };
         }

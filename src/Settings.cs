@@ -73,6 +73,16 @@ namespace ADOFAI.EditorTweaks.ChartRendering
         public bool ChartRenderAdvancedSettingsExpanded;
         public bool ChartRenderProfessionalSettingsExpanded;
         public string ChartRenderCustomMuxArgs = string.Empty;
+        // User-saved presets as JSON: [{"name":"...","changes":{...}}]. Kept by "reset to defaults"
+        // because they are the user's own saved data, not a preference.
+        public string ChartRenderUserPresets = string.Empty;
+        // Built-in preset ids the user hid. Empty means every built-in preset is visible.
+        public string ChartRenderHiddenPresets = string.Empty;
+        // AMD / Intel rate control: auto, quality (QVBR / ICQ) or vbr. See ChartRenderHardwareFallback.
+        public string ChartRenderHardwareRateMode = "auto";
+        // Hardware encoders that failed mid-render on this PC, one "gpu|encoder|mode" per line. Kept
+        // by "reset to defaults" (it records what this hardware can do); "re-detect encoders" clears it.
+        public string ChartRenderHardwareFailures = string.Empty;
 
         public void OnGUI(UnityModManager.ModEntry modEntry) { WebUiSettingsView.Draw(this); }
         public void OnSaveGUI(UnityModManager.ModEntry modEntry) { Save(modEntry); }
@@ -135,8 +145,26 @@ namespace ADOFAI.EditorTweaks.ChartRendering
             ChartRenderWorkspaceDirectory = ChartRenderWorkspaceDirectory ?? string.Empty;
             ChartRenderExportDirectory = ChartRenderExportDirectory ?? string.Empty;
             ChartRenderCustomMuxArgs = ChartRenderCustomMuxArgs ?? string.Empty;
+            ChartRenderUserPresets = ChartRenderUserPresets ?? string.Empty;
+            if (ChartRenderUserPresets.Length > 64 * 1024)
+            {
+                // Do not let a broken or hostile settings update bloat Settings.xml.
+                ChartRenderUserPresets = string.Empty;
+            }
+
+            ChartRenderHiddenPresets = ChartRenderHiddenPresets ?? string.Empty;
+            if (ChartRenderHiddenPresets.Length > 4096)
+            {
+                ChartRenderHiddenPresets = string.Empty;
+            }
             FfmpegCustomPath = (FfmpegCustomPath ?? string.Empty).Trim().Trim('"');
             EncoderCapabilitiesCache = EncoderCapabilitiesCache ?? string.Empty;
+            ChartRenderHardwareRateMode = Features.ChartRendering.ChartRenderHardwareFallback.NormalizeMode(ChartRenderHardwareRateMode);
+            ChartRenderHardwareFailures = ChartRenderHardwareFailures ?? string.Empty;
+            if (ChartRenderHardwareFailures.Length > 8192)
+            {
+                ChartRenderHardwareFailures = string.Empty;
+            }
         }
 
         public void ResetAllDefaults(UnityModManager.ModEntry modEntry)
@@ -179,6 +207,8 @@ namespace ADOFAI.EditorTweaks.ChartRendering
             ChartRenderAdvancedSettingsExpanded = false;
             ChartRenderProfessionalSettingsExpanded = false;
             ChartRenderCustomMuxArgs = string.Empty;
+            ChartRenderHiddenPresets = string.Empty;
+            ChartRenderHardwareRateMode = "auto";
             Normalize();
         }
 
