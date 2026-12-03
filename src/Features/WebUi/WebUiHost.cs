@@ -25,6 +25,10 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.WebUi
         private const int LastPort = 18180;
         private const int CommandTimeoutMilliseconds = 5000;
         private const float StateBroadcastIntervalSeconds = 0.1f;
+        // Free disk space, the editor selection and encoder results change without an event of
+        // their own. While a page is open, rebuild the state on this slower timer so it does not
+        // keep showing the values from game start.
+        private const float IdleRefreshIntervalSeconds = 5f;
         private const int SteamOverlayProbeAttempts = 6;
         private const float SteamOverlayProbeIntervalSeconds = 0.2f;
 
@@ -56,6 +60,7 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.WebUi
         private int lastUpdateChangeCount = -1;
         private Coroutine? openSettingsPageRoutine;
         private float nextStateBroadcastTime;
+        private float nextIdleRefreshTime;
         private bool stateDirty = true;
         private int shutdownRequested;
 
@@ -192,9 +197,16 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.WebUi
             }
 
             bool renderStateNeedsBroadcast = renderTask != null && !renderTask.IsTerminal;
+            if (eventHub.ClientCount > 0 && Time.unscaledTime >= nextIdleRefreshTime)
+            {
+                // Nothing else marks slow values (disk free space, chart selection) dirty.
+                stateDirty = true;
+            }
+
             if ((stateDirty || renderStateNeedsBroadcast) && Time.unscaledTime >= nextStateBroadcastTime)
             {
                 PublishState();
+                nextIdleRefreshTime = Time.unscaledTime + IdleRefreshIntervalSeconds;
             }
         }
 
@@ -735,6 +747,10 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.WebUi
                 {
                     client = eventHub.AddClient(viewer);
                     initialState = viewer ? GetLatestViewerStateJson() : GetLatestStateJson();
+                    // A page that opens later must not keep whatever the last broadcast said about
+                    // the disk or the chart. Drop the slow caches and publish again from Update.
+                    WebUiStateBuilder.InvalidateCaches();
+                    stateDirty = true;
                     if (!viewer)
                     {
                         // Opening the full settings page starts the countdown if FFmpeg is missing.

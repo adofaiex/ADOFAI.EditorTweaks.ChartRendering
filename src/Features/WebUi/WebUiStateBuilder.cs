@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Runtime.InteropServices;
 using ADOFAI.EditorTweaks.Api.Rendering;
 using ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering;
 using ADOFAI.EditorTweaks.ChartRendering.Patching;
@@ -165,16 +166,65 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.WebUi
             {
                 string root = Path.GetPathRoot(Path.GetFullPath(path)) ?? string.Empty;
                 DriveInfo drive = new DriveInfo(root);
+                long free = -1;
+                if (drive.IsReady)
+                {
+                    free = drive.AvailableFreeSpace;
+                    // Mono has been seen reporting 0 free bytes for a ready volume (mono bug
+                    // 513477). A zero here means "disk full" to the page, so confirm it with
+                    // Windows directly before showing that warning.
+                    if (free <= 0 && TryGetFreeBytesNative(root, out long native))
+                    {
+                        if (native != free && loggedDiskMismatches.Add(root))
+                        {
+                            Main.Log("[WebUI] DriveInfo reported " + free + " free bytes on " + root
+                                + "; GetDiskFreeSpaceEx reports " + native + ". Using the native value.");
+                        }
+
+                        free = native;
+                    }
+                }
+
                 return new Dictionary<string, object>
                 {
                     ["drive"] = root.TrimEnd(Path.DirectorySeparatorChar),
-                    ["freeBytes"] = drive.IsReady ? drive.AvailableFreeSpace : -1L
+                    ["freeBytes"] = free
                 };
             }
             catch
             {
                 return new Dictionary<string, object> { ["drive"] = string.Empty, ["freeBytes"] = -1L };
             }
+        }
+
+        // One line per drive at most: a broken DriveInfo would otherwise log every refresh.
+        private static readonly HashSet<string> loggedDiskMismatches = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool GetDiskFreeSpaceExW(
+            string directoryName,
+            out ulong freeBytesAvailable,
+            out ulong totalNumberOfBytes,
+            out ulong totalNumberOfFreeBytes);
+
+        // True when Windows answered; bytes may legitimately be 0 on a full volume.
+        private static bool TryGetFreeBytesNative(string root, out long bytes)
+        {
+            bytes = 0;
+            try
+            {
+                if (GetDiskFreeSpaceExW(root, out ulong free, out _, out _))
+                {
+                    bytes = free > (ulong)long.MaxValue ? long.MaxValue : (long)free;
+                    return true;
+                }
+            }
+            catch
+            {
+            }
+
+            return false;
         }
 
         // The read-only link gets progress and a settings summary, but no addresses, tokens, keys or
