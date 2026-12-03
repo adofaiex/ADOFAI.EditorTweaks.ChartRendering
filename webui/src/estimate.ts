@@ -146,7 +146,9 @@ export function estimateSize(state: WebUiState, tier: TierId = normalizedTier(st
 
 export function formatSize(mb: number | null): string {
   if (mb == null) return "—";
-  return mb >= 1000 ? `${(mb / 1024).toFixed(1)} GB` : `${Math.max(1, Math.round(mb))} MB`;
+  // Do not round 0 up to "1 MB": a full or unreadable disk must not look like it has space.
+  if (mb < 1) return "< 1 MB";
+  return mb >= 1000 ? `${(mb / 1024).toFixed(1)} GB` : `${Math.round(mb)} MB`;
 }
 
 export function formatBytes(bytes: number): string {

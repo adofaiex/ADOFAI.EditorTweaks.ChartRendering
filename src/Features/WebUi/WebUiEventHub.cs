@@ -31,6 +31,19 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.WebUi
             client.Dispose();
         }
 
+        // Used to decide whether slow, time-based refreshes are worth doing: with no page open,
+        // nothing needs the state rebuilt.
+        public int ClientCount
+        {
+            get
+            {
+                lock (gate)
+                {
+                    return clients.Count;
+                }
+            }
+        }
+
         // Viewer clients (read-only link) receive viewerData, which has no addresses, tokens or paths.
         public void Publish(string eventName, string data, string viewerData)
         {
