@@ -183,6 +183,8 @@ button { cursor: pointer; }
 .tool-row div { display: flex; flex-direction: column; gap: 4px; }
 .tool-row strong { color: var(--text); font-size: 14px; }
 .tool-row span { color: var(--muted); font-size: 11px; }
+/* Arco wraps a button's label in a <span>; keep the button's own colour and size. */
+.tool-row .arco-btn span { color: inherit; font-size: inherit; }
 .tool-row .button-row { display: flex; flex-direction: row; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 0; }
 .preset-group-title { margin: 16px 0 2px; color: var(--dim); font-size: 11px; letter-spacing: 0.12em; }
 .preset-name-input { width: 160px; height: 32px; padding: 0 10px; color: var(--text); background: rgba(2, 20, 37, 0.72); border: 1px solid var(--border); font: inherit; }
