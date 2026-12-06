@@ -399,40 +399,33 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
 
         private string BuildMuxArguments(string audioPath, string outputPath)
         {
-            string baseInputs = "-y -i " + Quote(tempVideoPath) + " -i " + Quote(audioPath) + " ";
+            // The default FFmpeg download is the AETC slim build, which has no adelay/asetpts
+            // filters. Shift the audio with input options instead: -itsoffset delays the input,
+            // -ss drops the first seconds and restarts its timestamps. Both are core options and
+            // behave the same on the slim and full builds.
+            string audioInput = "-i " + Quote(audioPath);
+            if (audioSyncOffsetMs < -0.001f)
+            {
+                audioInput = "-itsoffset " + Number(Math.Abs(audioSyncOffsetMs) * 0.001f) + " " + audioInput;
+            }
+            else if (audioSyncOffsetMs > 0.001f)
+            {
+                audioInput = "-ss " + Number(audioSyncOffsetMs * 0.001f) + " " + audioInput;
+            }
+
+            string baseInputs = "-y -i " + Quote(tempVideoPath) + " " + audioInput + " ";
             string outputArgs = (!string.IsNullOrWhiteSpace(customMuxArgs)
                     ? customMuxArgs + " "
                     : "-c:v copy " + GetVideoTagArguments() + GetAudioCodecArguments() + " -movflags +faststart ")
                 + "-f " + GetOutputMuxer() + " "
                 + Quote(outputPath);
 
-            if (Math.Abs(audioSyncOffsetMs) < 0.001f)
-            {
-                if (!string.IsNullOrWhiteSpace(customMuxArgs))
-                {
-                    return baseInputs + outputArgs;
-                }
-
-                return baseInputs + "-map 0:v:0 -map 1:a:0 " + outputArgs;
-            }
-
-            string filter;
-            if (audioSyncOffsetMs > 0f)
-            {
-                filter = "[1:a]atrim=start=" + Number(audioSyncOffsetMs * 0.001f) + ",asetpts=PTS-STARTPTS[a]";
-            }
-            else
-            {
-                int delayMs = Math.Max(0, (int)Math.Round(Math.Abs(audioSyncOffsetMs)));
-                filter = "[1:a]adelay=" + delayMs.ToString(CultureInfo.InvariantCulture) + ":all=1,asetpts=PTS-STARTPTS[a]";
-            }
-
             if (!string.IsNullOrWhiteSpace(customMuxArgs))
             {
-                return baseInputs + "-filter_complex " + Quote(filter) + " " + outputArgs;
+                return baseInputs + outputArgs;
             }
 
-            return baseInputs + "-filter_complex " + Quote(filter) + " -map 0:v:0 -map " + Quote("[a]") + " " + outputArgs;
+            return baseInputs + "-map 0:v:0 -map 1:a:0 " + outputArgs;
         }
 
         // HEVC in MP4/MOV defaults to the hev1 tag, which QuickTime and Apple devices refuse to play.
