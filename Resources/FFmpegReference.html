@@ -285,8 +285,8 @@ a { color: var(--accent); }
 <h2 data-i18n="secAfilter">音频滤镜</h2>
 <div class="table-wrap"><table class="param-table">
 <tr><th data-i18n="thFilter">滤镜</th><th data-i18n="thExample">示例</th><th data-i18n="thDesc">说明</th></tr>
-<tr><td><code>adelay</code></td><td><code>adelay=167:all=1</code></td><td data-i18n="t_adelay">按毫秒延迟音频。Mod 用于音频同步偏移。</td></tr>
-<tr><td><code>atrim</code></td><td><code>atrim=start=2.5</code></td><td data-i18n="t_atrim">裁剪音频。可按起始时间或时长。Mod 用于正偏移同步。</td></tr>
+<tr><td><code>adelay</code></td><td><code>adelay=167:all=1</code></td><td data-i18n="t_adelay">按毫秒延迟音频。（AETC 默认下载的精简版 FFmpeg 不含此滤镜）</td></tr>
+<tr><td><code>atrim</code></td><td><code>atrim=start=2.5</code></td><td data-i18n="t_atrim">裁剪音频。可按起始时间或时长。（AETC 默认下载的精简版 FFmpeg 不含此滤镜）</td></tr>
 <tr><td><code>asetpts</code></td><td><code>asetpts=PTS-STARTPTS</code></td><td data-i18n="t_asetpts">裁剪后将时间戳重置为 0。与 atrim 配合使用。</td></tr>
 <tr><td><code>volume</code></td><td><code>volume=0.5</code></td><td data-i18n="t_volume">调节音量。0.5=半音量，2.0=双倍。也可用 <code>volume=3dB</code>。</td></tr>
 <tr><td><code>loudnorm</code></td><td><code>loudnorm=I=-16:LRA=11:TP=-1.5</code></td><td data-i18n="t_loudnorm">响度归一化（EBU R128 标准）。I=目标 LUFS，TP=真峰值。</td></tr>
@@ -352,8 +352,8 @@ a { color: var(--accent); }
 <h3 data-i18n="h3Phase2">阶段二 — 音频合成（可通过专业设置自定义）</h3>
 <pre><code>ffmpeg -y \
        -i temp_video.mp4 \                       <span data-i18n="cmtPhase1"># 阶段一输出</span>
+       [-ss 或 -itsoffset 秒数] \                <span data-i18n="cmtDelay"># 音频同步偏移时自动加在音频输入前</span>
        -i audio.wav \                            <span data-i18n="cmtAudio"># Unity AudioRenderer 采集</span>
-       [filter_complex for audio delay] \        <span data-i18n="cmtDelay"># 音频同步偏移时自动处理</span>
        &lt;自定义参数&gt; \             <span data-i18n="cmtCustom"># 自定义合成参数字段</span>
        final_video.mp4                           <span data-i18n="cmtOutput"># 输出文件（格式按所选扩展名）</span></code></pre>
 <p><span data-i18n="pAutoArgs">Mod 自动生成的阶段二参数为：</span></p>
@@ -364,7 +364,7 @@ a { color: var(--accent); }
 <h2 data-i18n="secMux">自定义合成参数 — 字段说明</h2>
 <p data-i18n="pMuxIntro">在专业设置中填写<strong>「自定义 FFmpeg 合成参数」</strong>字段后，Mod 会：</p>
 <ol>
-  <li data-i18n="liMux1"><strong>仍自动处理</strong>：输入文件（<code>-i temp_video.mp4 -i audio.wav</code>）、音频同步偏移的 filter_complex，以及输出文件路径。</li>
+  <li data-i18n="liMux1"><strong>仍自动处理</strong>：输入文件（<code>-i temp_video.mp4 -i audio.wav</code>）、音频同步偏移（音频输入前的 <code>-ss</code> / <code>-itsoffset</code>），以及输出文件路径。</li>
   <li data-i18n="liMux2"><strong>完全接管</strong>：<code>-map</code>、<code>-c:v</code>、<code>-c:a</code>、<code>-movflags</code> 及其他所有输出参数。</li>
 </ol>
 <div class="warn"><span data-i18n="warnMap">编写自定义参数时，必须自行包含</span> <code>-map</code> <span data-i18n="warnMap2">指令，否则 FFmpeg 可能无法正确连接流。最低要求：</span> <code>-map 0:v:0 -map 1:a:0</code><span data-i18n="warnMap3">。</span></div>
@@ -528,8 +528,8 @@ const T = {
     t_pan:'立体声转单声道。仅保留左声道。',
 
     secAfilter:'音频滤镜',
-    t_adelay:'按毫秒延迟音频。Mod 用于音频同步偏移。',
-    t_atrim:'裁剪音频。可按起始时间或时长。Mod 用于正偏移同步。',
+    t_adelay:'按毫秒延迟音频。（AETC 默认下载的精简版 FFmpeg 不含此滤镜）',
+    t_atrim:'裁剪音频。可按起始时间或时长。（AETC 默认下载的精简版 FFmpeg 不含此滤镜）',
     t_asetpts:'裁剪后将时间戳重置为 0。与 atrim 配合使用。',
     t_volume:'调节音量。0.5=半音量，2.0=双倍。也可用 <code>volume=3dB</code>。',
     t_loudnorm:'响度归一化（EBU R128 标准）。I=目标 LUFS，TP=真峰值。',
@@ -564,12 +564,12 @@ const T = {
     cmtEncoder:'h264_nvenc / libx264 + 预设 + 码率',cmtPixfmt:'通用像素格式',
     h3Phase2:'阶段二 — 音频合成（可通过专业设置自定义）',
     cmtPhase1:'阶段一输出',cmtAudio:'Unity AudioRenderer 采集',
-    cmtDelay:'音频同步偏移时自动处理',cmtCustom:'自定义合成参数字段',cmtOutput:'输出文件（格式按所选扩展名）',
+    cmtDelay:'音频同步偏移时自动加在音频输入前',cmtCustom:'自定义合成参数字段',cmtOutput:'输出文件（格式按所选扩展名）',
     pAutoArgs:'Mod 自动生成的阶段二参数为：',
 
     secMux:'自定义合成参数 — 字段说明',
     pMuxIntro:'在专业设置中填写<strong>「自定义 FFmpeg 合成参数」</strong>字段后，Mod 会：',
-    liMux1:'<strong>仍自动处理</strong>：输入文件（<code>-i temp_video.mp4 -i audio.wav</code>）、音频同步偏移的 filter_complex，以及输出文件路径。',
+    liMux1:'<strong>仍自动处理</strong>：输入文件（<code>-i temp_video.mp4 -i audio.wav</code>）、音频同步偏移（音频输入前的 <code>-ss</code> / <code>-itsoffset</code>），以及输出文件路径。',
     liMux2:'<strong>完全接管</strong>：<code>-map</code>、<code>-c:v</code>、<code>-c:a</code>、<code>-movflags</code> 及其他所有输出参数。',
     warnMap:'编写自定义参数时，必须自行包含',warnMap2:'指令，否则 FFmpeg 可能无法正确连接流。最低要求：',warnMap3:'。',
     h3Fmt:'字段格式',pFmt:'字段接受<strong>单个字符串</strong>的 FFmpeg 输出参数。所有参数作为一个字符串写入，例如：<code>-map 0:v:0 -map 1:a:0 -c:v copy -c:a flac</code>',
@@ -701,8 +701,8 @@ const T = {
     t_pan:'Convert stereo to mono. Left channel only.',
 
     secAfilter:'Audio Filters',
-    t_adelay:'Delay audio by ms. Mod uses this for audio sync offset.',
-    t_atrim:'Trim audio. Start time or duration. Mod uses for positive sync offset.',
+    t_adelay:'Delay audio by ms. (Not in the slim FFmpeg build AETC downloads by default.)',
+    t_atrim:'Trim audio. Start time or duration. (Not in the slim FFmpeg build AETC downloads by default.)',
     t_asetpts:'Reset timestamp to start at 0 after trimming. Essential with atrim.',
     t_volume:'Adjust volume. 0.5=half, 2.0=double. Also <code>volume=3dB</code>.',
     t_loudnorm:'Loudness normalization (EBU R128). I=target LUFS, TP=true peak.',
@@ -737,12 +737,12 @@ const T = {
     cmtEncoder:'h264_nvenc / libx264 with preset+bitrate',cmtPixfmt:'universal pixel format',
     h3Phase2:'Phase 2 — Audio Mux (customizable via Professional Settings)',
     cmtPhase1:'Phase 1 output',cmtAudio:'Unity AudioRenderer capture',
-    cmtDelay:'auto-managed if sync offset set',cmtCustom:'custom Mux Args field',cmtOutput:'output with chosen format extension',
+    cmtDelay:'added before the audio input if a sync offset is set',cmtCustom:'custom Mux Args field',cmtOutput:'output with chosen format extension',
     pAutoArgs:"The mod's auto-generated Phase 2 args are:",
 
     secMux:'Custom Mux Args — Field Reference',
     pMuxIntro:'When you fill in the <strong>Custom FFmpeg mux arguments</strong> field in Professional Settings, the mod:',
-    liMux1:'<strong>Still handles</strong>: Input files (<code>-i temp_video.mp4 -i audio.wav</code>), audio sync offset filter_complex, and output path.',
+    liMux1:'<strong>Still handles</strong>: Input files (<code>-i temp_video.mp4 -i audio.wav</code>), audio sync offset (<code>-ss</code> / <code>-itsoffset</code> before the audio input), and output path.',
     liMux2:'<strong>Replaces entirely</strong>: The <code>-map</code>, <code>-c:v</code>, <code>-c:a</code>, <code>-movflags</code> and all other output parameters.',
     warnMap:'You MUST include your own ',warnMap2:' directives when writing custom args, or FFmpeg may not connect the correct streams. Minimum: ',warnMap3:'.',
     h3Fmt:'Field Format',pFmt:'The field takes a <strong>single string</strong> of FFmpeg output arguments. Everything is placed as one string: <code>-map 0:v:0 -map 1:a:0 -c:v copy -c:a flac</code>',
