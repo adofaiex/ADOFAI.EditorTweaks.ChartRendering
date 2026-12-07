@@ -61,7 +61,7 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.WebUi
         private Coroutine? openSettingsPageRoutine;
         private float nextStateBroadcastTime;
         private float nextIdleRefreshTime;
-        private bool stateDirty = true;
+        private volatile bool stateDirty = true;
         private int shutdownRequested;
 
         public static bool IsRunning => instance != null && instance.listener != null;
@@ -1008,6 +1008,9 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.WebUi
 
         private void PublishState()
         {
+            // Clear the flag before building: a page that connects on an HTTP thread while this
+            // runs sets it again, and that request must survive to the next Update.
+            stateDirty = false;
             Dictionary<string, object> state = WebUiStateBuilder.Build(renderTask);
             string json = Json.Serialize(state);
             string viewerJson = Json.Serialize(WebUiStateBuilder.ForViewer(state));
@@ -1018,7 +1021,6 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.WebUi
             }
 
             eventHub.Publish("state", json, viewerJson);
-            stateDirty = false;
             nextStateBroadcastTime = Time.unscaledTime + StateBroadcastIntervalSeconds;
         }
 

@@ -167,22 +167,13 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.WebUi
                 string root = Path.GetPathRoot(Path.GetFullPath(path)) ?? string.Empty;
                 DriveInfo drive = new DriveInfo(root);
                 long free = -1;
-                if (drive.IsReady)
+                // This runs on the main thread every few seconds while a page is open. Asking a
+                // disconnected or slow network share whether it is ready can block for seconds
+                // and freeze the game, so network drives report "unknown" (no space warning).
+                // GetDriveType only reads the local drive mapping and does not contact the server.
+                if (drive.DriveType != DriveType.Network && drive.IsReady)
                 {
-                    free = drive.AvailableFreeSpace;
-                    // Mono has been seen reporting 0 free bytes for a ready volume (mono bug
-                    // 513477). A zero here means "disk full" to the page, so confirm it with
-                    // Windows directly before showing that warning.
-                    if (free <= 0 && TryGetFreeBytesNative(root, out long native))
-                    {
-                        if (native != free && loggedDiskMismatches.Add(root))
-                        {
-                            Main.Log("[WebUI] DriveInfo reported " + free + " free bytes on " + root
-                                + "; GetDiskFreeSpaceEx reports " + native + ". Using the native value.");
-                        }
-
-                        free = native;
-                    }
+                    free = VerifiedFreeBytes(drive);
                 }
 
                 return new Dictionary<string, object>
@@ -195,6 +186,40 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.WebUi
             {
                 return new Dictionary<string, object> { ["drive"] = string.Empty, ["freeBytes"] = -1L };
             }
+        }
+
+        // Free bytes on a ready drive, or -1 when unknown. Mono has been seen reporting 0 free
+        // bytes for a ready volume (mono bug 513477). A zero means "disk full" to the page, so
+        // confirm it with Windows directly; if Windows cannot answer either, the value is unknown
+        // rather than a full disk.
+        internal static long VerifiedFreeBytes(DriveInfo drive)
+        {
+            long free = drive.AvailableFreeSpace;
+            if (free > 0)
+            {
+                return free;
+            }
+
+            string root = drive.RootDirectory.FullName;
+            if (!TryGetFreeBytesNative(root, out long native))
+            {
+                return -1;
+            }
+
+            bool firstMismatch;
+            // The folder picker calls this from an HTTP thread.
+            lock (loggedDiskMismatches)
+            {
+                firstMismatch = native != free && loggedDiskMismatches.Add(root);
+            }
+
+            if (firstMismatch)
+            {
+                Main.Log("[WebUI] DriveInfo reported " + free + " free bytes on " + root
+                    + "; GetDiskFreeSpaceEx reports " + native + ". Using the native value.");
+            }
+
+            return native;
         }
 
         // One line per drive at most: a broken DriveInfo would otherwise log every refresh.

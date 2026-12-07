@@ -24,7 +24,7 @@
 - **诊断包**：`POST /api/diagnostics/export` 在主线程收集系统信息，在 HTTP 线程写 zip（`Workspace\Diagnostics`，保留 5 个）；`GET /api/diagnostics/download?file=` 下载到当前设备。所有文本文件导出为 `.txt`（网页版 AI 一般不支持 `.log`/`.md`），并额外生成 `05-诊断报告.txt` 合并版，方便只上传一个文件。
 - **分享码**：`AETC1:` + base64(JSON)，只含渲染设置（`SHARE_KEYS`），导入走普通的 `POST /api/settings`。
 - **预设**：独立的“预设”页。内置预设可以应用/分享/隐藏（`ChartRenderHiddenPresets`，恢复内置时清空）；“我的预设”把当前设置快照保存到 `ChartRenderUserPresets`（JSON），每个预设可单独应用/分享/删除；分享码同样只含 `SHARE_KEYS`。`ResetAllDefaults` 保留用户预设、清空隐藏列表。
-- **空闲刷新**：有页面连接时，主线程每 5 秒重建一次状态，连接时立即刷新一次。硬盘剩余空间、谱面选择这些值没有自己的事件，不刷新的话页面会一直显示上次广播时的数值（例如游戏启动时磁盘快满，清理后仍提示空间不足）。没有页面连接时不做这次重建。`DriveState` 在 `DriveInfo` 报 0 时用 `GetDiskFreeSpaceExW` 复核，避免把读取失败当成“磁盘已满”。
+- **空闲刷新**：有页面连接时，主线程每 5 秒重建一次状态，连接时立即刷新一次。硬盘剩余空间、谱面选择这些值没有自己的事件，不刷新的话页面会一直显示上次广播时的数值（例如游戏启动时磁盘快满，清理后仍提示空间不足）。没有页面连接时不做这次重建。`DriveState` 和文件夹选择里的盘符列表在 `DriveInfo` 报 0 时用 `GetDiskFreeSpaceExW` 复核，复核也失败就当作未知，避免把读取失败当成“磁盘已满”。网络驱动器不测量（`freeBytes` 为 -1，页面不做空间检查）：断开或很慢的网络共享在主线程上查询会卡住游戏几秒。
 
 ## 接口
 

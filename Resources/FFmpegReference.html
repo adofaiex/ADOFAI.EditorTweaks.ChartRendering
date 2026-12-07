@@ -121,7 +121,7 @@ a { color: var(--accent); }
 <tr><td><code>-map 0:v:0</code></td><td data-i18n="t_map_v0">取第一个输入（<code>-i</code>）的第一个视频流。</td></tr>
 <tr><td><code>-map 0:a:0</code></td><td data-i18n="t_map_a0">取第一个输入的第一个音频流。</td></tr>
 <tr><td><code>-map 1:a:0</code></td><td data-i18n="t_map_a1">取第二个输入的第一个音频流。</td></tr>
-<tr><td><code>-map "[label]"</code></td><td data-i18n="t_map_label">取 filter_complex 输出标签对应的流。Mod 用于音频延迟处理。</td></tr>
+<tr><td><code>-map "[label]"</code></td><td data-i18n="t_map_label">取 filter_complex 输出标签对应的流。</td></tr>
 <tr><td><code>-map 0</code></td><td data-i18n="t_map_all">取第一个输入的全部流。</td></tr>
 <tr><td><code>-map -0:a</code></td><td data-i18n="t_map_neg">丢弃第一个输入的所有音频流（反向映射）。</td></tr>
 </table></div>
@@ -443,7 +443,7 @@ const T = {
 
     secMap:'流映射',pMap:'控制哪些输入流进入输出文件。合成操作的关键环节。',
     t_map_v0:'取第一个输入（<code>-i</code>）的第一个视频流。',t_map_a0:'取第一个输入的第一个音频流。',t_map_a1:'取第二个输入的第一个音频流。',
-    t_map_label:'取 filter_complex 输出标签对应的流。Mod 用于音频延迟处理。',t_map_all:'取第一个输入的全部流。',t_map_neg:'丢弃第一个输入的所有音频流（反向映射）。',
+    t_map_label:'取 filter_complex 输出标签对应的流。',t_map_all:'取第一个输入的全部流。',t_map_neg:'丢弃第一个输入的所有音频流（反向映射）。',
     tipMap:'编写自定义合成参数时，必须自行包含',tipMap2:'指令，否则 FFmpeg 可能选择错误的流或导致流重复。',
 
     secVcodec:'视频编码器',pVcodec:'编码视频流的编解码器。根据质量 / 速度 / 兼容性需求选择。',
@@ -616,7 +616,7 @@ const T = {
 
     secMap:'Stream Mapping',pMap:'Controls which streams from input files go to the output. Critical for mux operations.',
     t_map_v0:'Take the first video stream from input #0 (first <code>-i</code>).',t_map_a0:'Take the first audio stream from input #0.',t_map_a1:'Take the first audio stream from input #1.',
-    t_map_label:'Take stream from filter_complex output label. Used for audio delay in the mod.',t_map_all:'Take ALL streams from input #0.',t_map_neg:'Drop all audio streams from input #0 (negative mapping).',
+    t_map_label:'Take stream from filter_complex output label.',t_map_all:'Take ALL streams from input #0.',t_map_neg:'Drop all audio streams from input #0 (negative mapping).',
     tipMap:'When writing custom mux args, you MUST include your own ',tipMap2:' directives to tell FFmpeg which streams to use. Otherwise it may pick wrong streams or duplicate them.',
 
     secVcodec:'Video Codecs',pVcodec:'The codec that encodes the video stream. Choose based on quality/speed/compatibility needs.',
