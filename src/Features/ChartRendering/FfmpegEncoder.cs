@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 
 namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
@@ -106,7 +107,11 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
             this.queueCapacityFrames = Math.Max(1, queueCapacityFrames);
             this.audioSyncOffsetMs = audioSyncOffsetMs;
             this.audioFormat = ChartRenderOptionValues.NormalizeAudioFormat(audioFormat);
-            this.customMuxArgs = (customMuxArgs ?? string.Empty).Trim();
+            this.customMuxArgs = MigrateLegacyMuxArgs((customMuxArgs ?? string.Empty).Trim(), out bool migratedMuxArgs);
+            if (migratedMuxArgs)
+            {
+                Main.Log("Custom mux arguments map the audio label [a] that 1.1.3 and earlier created for the audio sync offset; using -map 1:a:0 instead.");
+            }
             this.videoCodec = ChartRenderOptionValues.NormalizeVideoCodec(videoCodec);
             this.hardwarePreset = ChartRenderOptionValues.NormalizeHardwarePreset(hardwarePreset);
             this.cpuPreset = ChartRenderOptionValues.NormalizeCpuPreset(cpuPreset);
@@ -395,6 +400,33 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
                 default:
                     return "mp4";
             }
+        }
+
+        // Up to 1.1.3 a non-zero audio sync offset made the mod add a filter graph whose output
+        // was labelled [a], and custom mux arguments written for that had to map it with
+        // -map "[a]". The offset is now applied with input options and no [a] exists, so such a
+        // preset would fail with "Output with label 'a' does not exist". Point the map at the
+        // audio input instead. Arguments that define their own filter graph may label their own
+        // [a] and are left exactly as written.
+        private static readonly Regex LegacyAudioLabelMap = new Regex(
+            @"(?<=(^|\s)-map\s+)(""\[a\]""|'\[a\]'|\[a\])(?=\s|$)",
+            RegexOptions.CultureInvariant);
+
+        // Kept free of Unity and UMM calls so scripts/Test-LegacyMuxArgs.ps1 can call it from the
+        // built DLL outside the game.
+        internal static string MigrateLegacyMuxArgs(string args, out bool migrated)
+        {
+            migrated = false;
+            if (string.IsNullOrEmpty(args)
+                || args.IndexOf("-filter_complex", StringComparison.Ordinal) >= 0
+                || args.IndexOf("-lavfi", StringComparison.Ordinal) >= 0)
+            {
+                return args;
+            }
+
+            string result = LegacyAudioLabelMap.Replace(args, "1:a:0");
+            migrated = !string.Equals(result, args, StringComparison.Ordinal);
+            return result;
         }
 
         private string BuildMuxArguments(string audioPath, string outputPath)

@@ -645,6 +645,8 @@ final.mp4
 
 不要改回 `adelay` / `asetpts` / `atrim` 滤镜：默认自动下载的精简版 FFmpeg（AETC N-129000）只有 30 个滤镜，这三个都不在里面，1.1.3 的负偏移失败（exit code -22）就是它导致的。`-ss` / `-itsoffset` 是核心输入选项，精简版和完整版都支持。
 
+**旧版自定义合成参数**：1.1.3 及以前，偏移非 0 时 Mod 会生成标签为 `[a]` 的滤镜输出，为此写的自定义合成参数要用 `-map "[a]"`。现在没有 `[a]` 了，`FfmpegEncoder.MigrateLegacyMuxArgs` 会把 `-map "[a]"` / `-map [a]` / `-map '[a]'` 改成 `-map 1:a:0`，并在游戏日志里记一行。参数里自己带 `-filter_complex` 或 `-lavfi` 的（可能自己定义了 `[a]`）原样保留，不改写。回归检查：`scripts/Test-LegacyMuxArgs.ps1`（调用构建出的 DLL，可选用完整版和精简版 FFmpeg 实际合成）。
+
 这个设置是给固定偏移环境兜底的，不参与游戏时间轴，也不会影响球、滤镜或自动打击。
 
 之前 FFmpeg mux exit code `-22` 的常见原因是输出文件名带非法字符或路径异常。`ChartRenderPaths.MakeSafeFileName()` 会：

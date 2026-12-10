@@ -1,4 +1,4 @@
-import type { EncoderState, SettingsState, WebUiState } from "./types";
+import type { DriveState, EncoderState, SettingsState, WebUiState } from "./types";
 
 export const TIERS = [
   { id: "small", name: "小文件", use: "发给朋友、手机看" },
@@ -183,19 +183,32 @@ export function sizeWarnings(state: WebUiState): string[] {
 }
 
 // The output and an equally large temp video live at the same time until the mux finishes.
+// Each drive whose free space is known is checked on its own: an export folder on a network
+// drive is not measured (freeBytes -1), but a nearly full workspace drive must still warn.
 export function diskCheck(state: WebUiState): { enough: boolean; text: string } | null {
   const estimate = estimateSize(state);
   const worst = estimate.max ?? (estimate.kind === "fixed" ? estimate.typical : null);
   const exportDrive = state.disk?.export;
   const workspaceDrive = state.disk?.workspace;
-  if (!exportDrive || exportDrive.freeBytes < 0) return null;
-  const free = exportDrive.freeBytes / (1024 * 1024);
-  if (worst == null) return { enough: true, text: `${exportDrive.drive} 剩余 ${formatSize(free)}（不限码率，无法判断是否够用）` };
-  const sameDrive = workspaceDrive && workspaceDrive.drive.toLowerCase() === exportDrive.drive.toLowerCase();
-  const need = sameDrive ? worst * 2 : worst;
-  const enough = need <= free && (sameDrive || !workspaceDrive || workspaceDrive.freeBytes < 0 || worst <= workspaceDrive.freeBytes / (1024 * 1024));
-  const text = `${exportDrive.drive} 剩余 ${formatSize(free)}，最坏情况需要约 ${formatSize(need)}${sameDrive ? "（成片 + 同样大的临时文件）" : ""}`;
-  return { enough, text: enough ? text : `硬盘空间可能不够：${text}。` };
+  const sameDrive = !!exportDrive && !!workspaceDrive && exportDrive.drive.toLowerCase() === workspaceDrive.drive.toLowerCase();
+  const checks: { drive: string; free: number; need: number | null; what: string }[] = [];
+  const add = (d: DriveState | undefined, factor: number, what: string) => {
+    if (d && d.freeBytes >= 0) checks.push({ drive: d.drive, free: d.freeBytes / (1024 * 1024), need: worst == null ? null : worst * factor, what });
+  };
+  if (sameDrive) {
+    add(exportDrive, 2, "（成片 + 同样大的临时文件）");
+  } else {
+    add(exportDrive, 1, "（成片）");
+    add(workspaceDrive, 1, "（临时文件）");
+  }
+  if (checks.length === 0) return null;
+  if (worst == null) {
+    return { enough: true, text: `${checks.map((c) => `${c.drive} 剩余 ${formatSize(c.free)}`).join("，")}（不限码率，无法判断是否够用）` };
+  }
+  const describe = (c: (typeof checks)[number]) => `${c.drive} 剩余 ${formatSize(c.free)}，最坏情况需要约 ${formatSize(c.need ?? 0)}${c.what}`;
+  const short = checks.filter((c) => c.need != null && c.need > c.free);
+  if (short.length === 0) return { enough: true, text: checks.map(describe).join("；") };
+  return { enough: false, text: `硬盘空间可能不够：${short.map(describe).join("；")}。` };
 }
 
 // Live projection while rendering: bytes of raw video so far, scaled to all frames, plus audio.
