@@ -25,6 +25,10 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.WebUi
         private const int LastPort = 18180;
         private const int CommandTimeoutMilliseconds = 5000;
         private const float StateBroadcastIntervalSeconds = 0.1f;
+        // Free disk space, the editor selection and encoder results change without an event of
+        // their own. While a page is open, rebuild the state on this slower timer so it does not
+        // keep showing the values from game start.
+        private const float IdleRefreshIntervalSeconds = 5f;
         private const int SteamOverlayProbeAttempts = 6;
         private const float SteamOverlayProbeIntervalSeconds = 0.2f;
 
@@ -56,7 +60,8 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.WebUi
         private int lastUpdateChangeCount = -1;
         private Coroutine? openSettingsPageRoutine;
         private float nextStateBroadcastTime;
-        private bool stateDirty = true;
+        private float nextIdleRefreshTime;
+        private volatile bool stateDirty = true;
         private int shutdownRequested;
 
         public static bool IsRunning => instance != null && instance.listener != null;
@@ -192,9 +197,16 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.WebUi
             }
 
             bool renderStateNeedsBroadcast = renderTask != null && !renderTask.IsTerminal;
+            if (eventHub.ClientCount > 0 && Time.unscaledTime >= nextIdleRefreshTime)
+            {
+                // Nothing else marks slow values (disk free space, chart selection) dirty.
+                stateDirty = true;
+            }
+
             if ((stateDirty || renderStateNeedsBroadcast) && Time.unscaledTime >= nextStateBroadcastTime)
             {
                 PublishState();
+                nextIdleRefreshTime = Time.unscaledTime + IdleRefreshIntervalSeconds;
             }
         }
 
@@ -735,6 +747,10 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.WebUi
                 {
                     client = eventHub.AddClient(viewer);
                     initialState = viewer ? GetLatestViewerStateJson() : GetLatestStateJson();
+                    // A page that opens later must not keep whatever the last broadcast said about
+                    // the disk or the chart. Drop the slow caches and publish again from Update.
+                    WebUiStateBuilder.InvalidateCaches();
+                    stateDirty = true;
                     if (!viewer)
                     {
                         // Opening the full settings page starts the countdown if FFmpeg is missing.
@@ -992,6 +1008,9 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.WebUi
 
         private void PublishState()
         {
+            // Clear the flag before building: a page that connects on an HTTP thread while this
+            // runs sets it again, and that request must survive to the next Update.
+            stateDirty = false;
             Dictionary<string, object> state = WebUiStateBuilder.Build(renderTask);
             string json = Json.Serialize(state);
             string viewerJson = Json.Serialize(WebUiStateBuilder.ForViewer(state));
@@ -1002,7 +1021,6 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.WebUi
             }
 
             eventHub.Publish("state", json, viewerJson);
-            stateDirty = false;
             nextStateBroadcastTime = Time.unscaledTime + StateBroadcastIntervalSeconds;
         }
 

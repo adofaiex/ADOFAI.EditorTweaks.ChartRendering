@@ -167,9 +167,9 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.WebUi
             try
             {
                 string label = drive.VolumeLabel;
-                long free = drive.AvailableFreeSpace;
-                return (string.IsNullOrEmpty(label) ? name : label + "（" + name + "）")
-                    + " · 剩余 " + ChartRenderWorkspace.FormatBytes(free);
+                string title = string.IsNullOrEmpty(label) ? name : label + "（" + name + "）";
+                long free = WebUiStateBuilder.VerifiedFreeBytes(drive);
+                return free < 0 ? title : title + " · 剩余 " + ChartRenderWorkspace.FormatBytes(free);
             }
             catch
             {

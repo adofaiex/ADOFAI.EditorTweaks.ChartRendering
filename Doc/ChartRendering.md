@@ -638,10 +638,14 @@ NVENC 的 VBR 会额外带 `-rc vbr -cq <quality>`。
 final.mp4
 ```
 
-如果高级设置里的音频同步偏移不为 0，mux 阶段会额外加 audio filter：
+如果高级设置里的音频同步偏移不为 0，mux 阶段会给音频输入加输入参数（不再用滤镜）：
 
-- 正数：音频提前。用 `atrim=start=<seconds>,asetpts=PTS-STARTPTS` 裁掉音频开头，让后面的声音更早对上画面。
-- 负数：音频延后。用 `adelay=<ms>:all=1,asetpts=PTS-STARTPTS` 给音频补延迟。
+- 正数：音频提前。用 `-ss <seconds>` 加在音频 `-i` 前面，跳过音频开头并让时间戳从 0 开始。
+- 负数：音频延后。用 `-itsoffset <seconds>` 加在音频 `-i` 前面，把音频时间戳整体推后。
+
+不要改回 `adelay` / `asetpts` / `atrim` 滤镜：默认自动下载的精简版 FFmpeg（AETC N-129000）只有 30 个滤镜，这三个都不在里面，1.1.3 的负偏移失败（exit code -22）就是它导致的。`-ss` / `-itsoffset` 是核心输入选项，精简版和完整版都支持。
+
+**旧版自定义合成参数**：1.1.3 及以前，偏移非 0 时 Mod 会生成标签为 `[a]` 的滤镜输出，为此写的自定义合成参数要用 `-map "[a]"`。现在没有 `[a]` 了，`FfmpegEncoder.MigrateLegacyMuxArgs` 会把 `-map "[a]"` / `-map [a]` / `-map '[a]'` 改成 `-map 1:a:0`，并在游戏日志里记一行。参数里自己带 `-filter_complex` 或 `-lavfi` 的（可能自己定义了 `[a]`）原样保留，不改写。回归检查：`scripts/Test-LegacyMuxArgs.ps1`（调用构建出的 DLL，可选用完整版和精简版 FFmpeg 实际合成）。
 
 这个设置是给固定偏移环境兜底的，不参与游戏时间轴，也不会影响球、滤镜或自动打击。
 

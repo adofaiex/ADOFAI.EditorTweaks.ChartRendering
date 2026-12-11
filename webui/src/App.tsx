@@ -951,7 +951,7 @@ function CapturePage({ state, onSettings, locked }: { state: WebUiState; onSetti
       <SettingSwitch label="兼容其他按键显示 Mod（实验性）" description={camera ? "摄像机渲染录不到按键显示，改用游戏画面渲染才会生效。" : "JRP、JKV、Quartz 的雨键、KPS 和按键动画跟随视频时间（CheryTools 自带适配）。出现画面异常时可以关闭。"} value={s.ChartRenderCompatKeyViewers} onChange={(value) => onSettings({ ChartRenderCompatKeyViewers: value })} disabled={locked || camera} />
     </Panel>
     <Panel title="音频">
-      <SettingNumber label="音频同步偏移（正数让声音更晚）" value={s.ChartRenderAudioSyncOffsetMs} min={-5000} max={5000} step={1} onChange={(value) => onSettings({ ChartRenderAudioSyncOffsetMs: value })} suffix="毫秒" disabled={locked} />
+      <SettingNumber label="音频同步偏移（正数让声音更早）" value={s.ChartRenderAudioSyncOffsetMs} min={-5000} max={5000} step={1} onChange={(value) => onSettings({ ChartRenderAudioSyncOffsetMs: value })} suffix="毫秒" disabled={locked} />
     </Panel>
   </>;
 }
