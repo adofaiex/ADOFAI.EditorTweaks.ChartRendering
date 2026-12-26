@@ -30,9 +30,9 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
         public void StartPlayback(ChartRenderRange renderRange, ChartRenderPlaybackMode playbackMode)
         {
             savedState = RenderState.Capture();
-            Time.captureFramerate = Math.Max(1, settings.ChartRenderFps);
+            Time.captureFramerate = settings.SimulationFps;
             QualitySettings.vSyncCount = 0;
-            Application.targetFrameRate = Math.Max(1000, settings.ChartRenderFps * 4);
+            Application.targetFrameRate = Math.Max(1000, Time.captureFramerate * 4);
             if (Persistence.skipIntroBehavior != SkipIntroBehavior.Off)
             {
                 ChartRenderDiagnostics.Log("Temporarily disabling skip intro for render. oldValue=" + Persistence.skipIntroBehavior + ".");

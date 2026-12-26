@@ -33,6 +33,10 @@ namespace ADOFAI.EditorTweaks.ChartRendering
         public int ChartRenderWidth = 1920;
         public int ChartRenderHeight = 1080;
         public int ChartRenderFps = 60;
+        public bool ChartRenderHighPrecision;
+        public int ChartRenderSimulationFps = 240;
+        internal int SimulationFps => ChartRenderHighPrecision
+            ? ChartRenderFrameClock.AlignSimulationFps(ChartRenderFps, ChartRenderSimulationFps) : ChartRenderFps;
         public int ChartRenderCrf = 18;
         // Simple quality tier: small / standard / high / lossless use a quality target with a bitrate
         // cap (CQVBR-style); custom uses ChartRenderCrf / ChartRenderBitrateMbps as before.
@@ -115,6 +119,7 @@ namespace ADOFAI.EditorTweaks.ChartRendering
             ChartRenderWidth = MakeEven(Mathf.Clamp(ChartRenderWidth, MinSize, MaxWidth));
             ChartRenderHeight = MakeEven(Mathf.Clamp(ChartRenderHeight, MinSize, MaxHeight));
             ChartRenderFps = Mathf.Clamp(ChartRenderFps, 1, MaxFps);
+            if (ChartRenderHighPrecision) ChartRenderSimulationFps = SimulationFps;
             ChartRenderCrf = Mathf.Clamp(ChartRenderCrf, 0, 51);
             ChartRenderQualityTier = ChartRenderQualityTiers.Normalize(ChartRenderQualityTier);
             ChartRenderSizeStats = ChartRenderSizeStats ?? string.Empty;
@@ -181,6 +186,8 @@ namespace ADOFAI.EditorTweaks.ChartRendering
             ChartRenderWidth = 1920;
             ChartRenderHeight = 1080;
             ChartRenderFps = 60;
+            ChartRenderHighPrecision = false;
+            ChartRenderSimulationFps = 240;
             ChartRenderCrf = 18;
             ChartRenderQualityTier = ChartRenderQualityTiers.Standard;
             ChartRenderBitrateMbps = ChartRenderBitratePresets.AutoBitrateMbps;

@@ -166,12 +166,31 @@ export function describeEstimate(estimate: SizeEstimate): string {
   }
 }
 
-// Warnings that matter before starting: platform limits and free disk space.
+// Keep in sync with ChartRenderFrameClock.AlignSimulationFps.
+export function simulationFps(s: SettingsState): number {
+  const output = Math.max(1, Math.min(240, Math.trunc(s.ChartRenderFps)));
+  if (!s.ChartRenderHighPrecision) return output;
+  return output * Math.max(2, Math.min(Math.floor(960 / output), Math.floor(s.ChartRenderSimulationFps / output)));
+}
+
+// Every simulation step must cover at least one audio buffer.
+export function audioFpsWarning(state: WebUiState): string | null {
+  const fps = simulationFps(state.settings);
+  const audio = state.audio;
+  if (!audio || audio.maxFps <= 0 || fps <= audio.maxFps) return null;
+  const buffer = [256, 128, 64].find((size) => Math.floor(audio.sampleRate / size) >= fps);
+  const fix = buffer ? `请降低帧率，或者在游戏设置里把“音频缓存长度”调到 ${buffer} 或更小` : "请降低帧率";
+  return `当前音频缓存长度（${audio.bufferSize}）最高支持 ${audio.maxFps} 帧/秒，${state.settings.ChartRenderHighPrecision ? "内部模拟 " : ""}${fps} 帧/秒超出上限。${fix}。`;
+}
+
+// Warnings that matter before starting: audio frame rate, platform limits and free disk space.
 export function sizeWarnings(state: WebUiState): string[] {
   const settings = state.settings;
   const estimate = estimateSize(state);
   const warnings: string[] = [];
   const worst = estimate.max ?? (estimate.kind === "fixed" ? estimate.typical : null);
+  const audioFps = audioFpsWarning(state);
+  if (audioFps) warnings.push(audioFps);
   if (worst != null && worst > 16 * 1024) warnings.push("最大可能超过 B 站网页端 16 GB 上限（粉丝 ≥ 1000 为 64 GB）。可以降一档画质，或者分 P 上传。");
   const px = settings.ChartRenderWidth * settings.ChartRenderHeight;
   if (settings.ChartRenderFps > 120 && px <= 3840 * 2160) warnings.push("B 站 4K 及以下最高支持 120 帧/秒，YouTube 推荐表只到 60 帧/秒；更高帧率上传后会被降帧。");

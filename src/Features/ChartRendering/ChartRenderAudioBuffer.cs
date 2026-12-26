@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
@@ -22,6 +23,9 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
     {
         private const int RenderDspBufferSize = 256;
 
+        // Lowest value of the game's "Audio Buffer Size" setting.
+        private const int SmallestGameBufferSize = 64;
+
         private AudioConfiguration savedConfiguration;
         private bool waitForSongReload;
         private bool active;
@@ -30,6 +34,48 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
         public bool IsActive => active;
 
         public static int RequiredDspBufferSize => RenderDspBufferSize;
+
+        // Highest frame rate a render can capture audio for: every video frame must cover at least one
+        // DSP buffer. Uses the buffer a render would run with (see Begin). 0 when unknown.
+        public static int GetMaxFramesPerSecond()
+        {
+            try
+            {
+                int buffer = Math.Min(AudioSettings.GetConfiguration().dspBufferSize, RenderDspBufferSize);
+                int sampleRate = AudioSettings.outputSampleRate;
+                return sampleRate > 0 && buffer > 0 ? sampleRate / buffer : 0;
+            }
+            catch
+            {
+                return 0;
+            }
+        }
+
+        // Largest buffer the game offers (64, 128, 256...) that still allows this frame rate, or 0.
+        public static int GetBufferSizeFor(int framesPerSecond)
+        {
+            int sampleRate = AudioSettings.outputSampleRate;
+            for (int buffer = RenderDspBufferSize; buffer >= SmallestGameBufferSize; buffer /= 2)
+            {
+                if (sampleRate / buffer >= framesPerSecond)
+                {
+                    return buffer;
+                }
+            }
+
+            return 0;
+        }
+
+        // Read by the settings page.
+        public static Dictionary<string, object> BuildState()
+        {
+            return new Dictionary<string, object>
+            {
+                ["sampleRate"] = AudioSettings.outputSampleRate,
+                ["bufferSize"] = AudioSettings.GetConfiguration().dspBufferSize,
+                ["maxFps"] = GetMaxFramesPerSecond()
+            };
+        }
 
         // True while an external song still has no clip or is still loading after the reset. This
         // also covers a clip that is cleared and then reused, where comparing object references

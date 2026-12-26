@@ -34,7 +34,7 @@ import React from "react";
 import { createEventSource, createMockState, detectSession, diagnosticsDownloadUrl, localDocumentUrl, postJson } from "./api";
 import type { SessionMode } from "./api";
 import {
-  QUALITY_LABEL, TIERS, describeEstimate, diskCheck, encoderFamily, estimateSize, formatBytes, formatSize,
+  QUALITY_LABEL, TIERS, simulationFps, audioFpsWarning, describeEstimate, diskCheck, encoderFamily, estimateSize, formatBytes, formatSize,
   normalizedTier, projectedSize, renderSeconds, sizeWarnings, tierCap, tierQuality, tierSpeed,
 } from "./estimate";
 import type { TierId } from "./estimate";
@@ -340,6 +340,11 @@ function App() {
     }
 
     const { changes, notes } = applyContainerRules(state.settings, requested);
+    const next = { ...state.settings, ...changes };
+    if (next.ChartRenderHighPrecision && simulationFps(next) !== next.ChartRenderSimulationFps) {
+      changes.ChartRenderSimulationFps = simulationFps(next);
+      notes.push(`内部帧率已调整到 ${changes.ChartRenderSimulationFps}，确保每帧模拟整数次。`);
+    }
     const announce = () => {
       if (notes.length > 0) Message.info({ content: notes.join(" "), duration: 6000 });
     };
@@ -365,6 +370,11 @@ function App() {
       return;
     }
 
+    if (action === "start" && audioFpsWarning(state)) {
+      Message.warning(audioFpsWarning(state)!);
+      setPage("output");
+      return;
+    }
     renderActionInFlight.current = true;
     try {
       if (demoMode) {
@@ -674,6 +684,7 @@ function RenderPage({ state, offline, viewer, demo, onSettings, onNavigate, onSt
 
     <Panel title="本次渲染会用" hint={viewer ? undefined : "点“修改”跳到对应设置"}>
       <div className="summary-list">
+        {settings.ChartRenderHighPrecision && <SummaryLine label="高精度模拟（实验性）" tone="warn" value={`内部 ${simulationFps(settings)} 帧/秒 · 输出 ${settings.ChartRenderFps} 帧/秒 · 会显著增加渲染时间`} />}
         <SummaryLine label="输出" value={`${settings.ChartRenderWidth}×${settings.ChartRenderHeight} · ${settings.ChartRenderFps} 帧/秒 · ${settings.ChartRenderVideoFormat.toUpperCase()} · ${settings.ChartRenderAudioFormat.toUpperCase()}`} onEdit={viewer ? undefined : () => onNavigate("output")} />
         <SummaryLine label="画质" value={`${summaryText(state).split(" · ")[3]} · ${predicted && predicted !== "none" ? encoderLabels[predicted] ?? predicted : "编码器检测中"} · ${describeEstimate(estimate)}`} onEdit={viewer ? undefined : () => onNavigate("quality")} />
         <SummaryLine label="画面" value={isGameView ? `游戏画面 · ${settings.ChartRenderGameViewBackend === "screen" ? "最终屏幕捕获" : "离屏渲染"}${settings.ChartRenderCompatKeyViewers ? " · 兼容按键显示 Mod" : ""}` : "摄像机渲染"} onEdit={viewer ? undefined : () => onNavigate("capture")} />
@@ -708,6 +719,12 @@ function OutputPage({ state, onSettings, locked, demo, onAction }: { state: WebU
   const [picker, setPicker] = React.useState<null | "ChartRenderExportDirectory" | "ChartRenderWorkspaceDirectory">(null);
   const [workspaceOpen, setWorkspaceOpen] = React.useState(false);
   const screenBackend = s.ChartRenderCaptureSource.toLowerCase() === "game-view" && s.ChartRenderGameViewBackend === "screen";
+  const audioFps = audioFpsWarning(state);
+  const output = Math.max(1, Math.min(240, Math.trunc(s.ChartRenderFps)));
+  const sim = simulationFps(s);
+  const limit = Math.min(960, state.audio?.maxFps || 960);
+  const rates = [...new Set([output * 2, output * 3, output * 4, 120, 180, 240, 360, 480, 720, 960])]
+    .filter(rate => rate > output && rate % output === 0 && rate <= limit).sort((a, b) => a - b);
   const openFolder = (target: string) => demo ? Message.info("演示状态：会在资源管理器里打开这个文件夹。") : onAction("/api/folders/open", { target }, "");
   return <>
     <LockedNote state={state} />
@@ -717,11 +734,17 @@ function OutputPage({ state, onSettings, locked, demo, onAction }: { state: WebU
         <SettingNumber label="视频宽度" value={s.ChartRenderWidth} min={16} max={7680} step={2} onChange={(value) => onSettings({ ChartRenderWidth: value })} suffix="px" disabled={locked} />
         <SettingNumber label="视频高度" value={s.ChartRenderHeight} min={16} max={4320} step={2} onChange={(value) => onSettings({ ChartRenderHeight: value })} suffix="px" disabled={locked} />
       </div>
-      <PresetSetting label="帧率预设" options={["30", "60", "120"]} active={String(s.ChartRenderFps)} onSelect={(preset) => onSettings({ ChartRenderFps: Number(preset) })} disabled={locked} />
+      <PresetSetting label="帧率预设" options={["30", "60", "120", "240"]} active={String(s.ChartRenderFps)} onSelect={(preset) => onSettings({ ChartRenderFps: Number(preset) })} disabled={locked} />
       <div className="settings-grid">
         <SettingNumber label="帧率" value={s.ChartRenderFps} min={1} max={240} step={1} onChange={(value) => onSettings({ ChartRenderFps: value })} suffix="帧/秒" disabled={locked} />
       </div>
-      {s.ChartRenderFps > 180 ? <div className="settings-note warning-note">帧率超过约 180 时，每帧的音频不足一个音频缓冲，音频无法捕获，渲染开始时会直接报错（48 kHz 下上限约 187）。</div> : null}
+      <SettingSwitch label="高精度模拟（实验性）" description={<>提高游戏内部帧率，改善高速段的星球拖尾，不改变成片帧率。<b className="text-warning">开启后会显著增加渲染时间。</b></>} value={s.ChartRenderHighPrecision} disabled={locked} onChange={value => onSettings({ ChartRenderHighPrecision: value })} />
+      {s.ChartRenderHighPrecision && <>
+        {rates.length > 0 && <PresetSetting label="可用内部帧率" options={rates.map(String)} active={String(sim)} disabled={locked} onSelect={rate => onSettings({ ChartRenderSimulationFps: Number(rate) })} />}
+        <SettingNumber label="内部模拟帧率" value={sim} min={output * 2} max={Math.floor(960 / output) * output} step={output} suffix="帧/秒" disabled={locked} onChange={rate => onSettings({ ChartRenderSimulationFps: rate })} />
+        <div className="settings-note">内部 {sim} 帧/秒，每模拟 {sim / output} 帧输出 1 帧，成片 {output} 帧/秒。自定义值按输出帧率的整数倍调整，至少 2 倍，最高 960 帧/秒。</div>
+      </>}
+      {audioFps ? <div className="settings-note warning-note">{audioFps}</div> : null}
       {screenBackend ? <InfoBlock text="当前是“最终屏幕捕获”，实际分辨率跟随游戏窗口，这里的分辨率不生效。" /> : null}
     </Panel>
     <Panel title="文件">
@@ -1322,7 +1345,7 @@ function SectionHeading({ title, hint }: { title: string; hint?: string }) {
   return <div className="section-heading"><h2>{title}</h2>{hint ? <span>{hint}</span> : null}</div>;
 }
 
-function SettingSwitch({ label, description, value, onChange, disabled }: { label: string; description?: string; value: boolean; onChange: (value: boolean) => void; disabled?: boolean }) {
+function SettingSwitch({ label, description, value, onChange, disabled }: { label: string; description?: React.ReactNode; value: boolean; onChange: (value: boolean) => void; disabled?: boolean }) {
   return <div className="setting-row"><div><strong>{label}</strong>{description ? <span>{description}</span> : null}</div><Switch checked={value} disabled={disabled} onChange={onChange} /></div>;
 }
 
@@ -1346,6 +1369,7 @@ function SettingNumber({ label, value, min, max, step, suffix, onChange, disable
 
     const next = Number(draft);
     if (Number.isFinite(next)) {
+      setDraft(String(value)); // A corrected input can resolve to the previous value.
       if (next !== value) onChange(next);
     } else {
       setDraft(String(value));

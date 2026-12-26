@@ -508,6 +508,9 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
                 ChartRenderWidth = request.Width,
                 ChartRenderHeight = request.Height,
                 ChartRenderFps = request.FramesPerSecond,
+                // Local preference also applies to replay mods that submit their own requests.
+                ChartRenderHighPrecision = Main.Settings?.ChartRenderHighPrecision ?? false,
+                ChartRenderSimulationFps = Main.Settings?.ChartRenderSimulationFps ?? 240,
                 ChartRenderCrf = request.Quality,
                 ChartRenderBitrateMbps = request.BitrateMbps,
                 ChartRenderQualityTier = ChartRenderQualityTiers.Format(request.QualityTier),

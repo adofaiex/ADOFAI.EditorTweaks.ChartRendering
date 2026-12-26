@@ -47,6 +47,9 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
 
         public double CapturedSeconds => sampleRate <= 0 ? 0.0 : CapturedSampleFrames / (double)sampleRate;
 
+        // Length of one DSP buffer, the unit offline audio is captured in.
+        public double BufferSeconds { get; private set; }
+
         public int ConsecutiveZeroSampleFrames => consecutiveZeroSampleFrames;
 
         public void Begin()
@@ -81,6 +84,7 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
             recoveryAttempted = false;
             started = true;
             int dspBufferSize = AudioSettings.GetConfiguration().dspBufferSize;
+            BufferSeconds = sampleRate <= 0 ? 0.0 : dspBufferSize / (double)sampleRate;
             ChartRenderDiagnostics.Log("AudioRenderer capture started. sampleRate=" + sampleRate
                 + " channels=" + channelCount
                 + " fps=" + framesPerSecond

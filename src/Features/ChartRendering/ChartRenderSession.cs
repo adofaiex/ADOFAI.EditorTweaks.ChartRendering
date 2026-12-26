@@ -20,6 +20,7 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
         private readonly ChartRenderConfiguration configuration;
         private readonly ChartRenderTask apiTask;
         private readonly Settings settings;
+        private int SimulationFps => settings.SimulationFps;
         private readonly ChartRenderProgressModel progress = new ChartRenderProgressModel();
         private readonly ChartRenderPlaybackController playbackController;
         private readonly string captureSource;
@@ -38,6 +39,7 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
         private int outputHeight;
         private readonly ChartRenderAudioBuffer audioBuffer = new ChartRenderAudioBuffer();
         private ChartUnityAudioCapture? audioCapture;
+        private ChartRenderFrameClock? frameClock;
         private IChartFrameCapture? frameCapture;
         private FfmpegEncoder? encoder;
         private ChartRenderFramePipeline? framePipeline;
@@ -214,18 +216,21 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
                 yield break;
             }
 
-            // Offline audio capture advances in whole DSP buffers. When one video frame is shorter than
+            // Offline audio capture advances in whole DSP buffers. When one simulation step is shorter than
             // one buffer (48 kHz / 256 samples: above ~187 FPS) AudioRenderer returns no samples and the
             // render used to stop after 5 seconds of silence. Fail up front with the real reason.
-            int maxAudioFps = GetMaxAudioCaptureFps();
-            if (maxAudioFps > 0 && settings.ChartRenderFps > maxAudioFps)
+            int simulationFps = SimulationFps;
+            int stepsPerFrame = simulationFps / Math.Max(1, settings.ChartRenderFps);
+            WriteLog("Render simulationFps=" + simulationFps + " outputFps=" + settings.ChartRenderFps + " stepsPerFrame=" + stepsPerFrame);
+            int maxAudioFps = ChartRenderAudioBuffer.GetMaxFramesPerSecond();
+            if (maxAudioFps > 0 && simulationFps > maxAudioFps)
             {
                 result.Success = false;
                 result.ErrorCode = ChartRenderErrorCode.InitializationFailed;
-                result.Message = "Frame rate " + settings.ChartRenderFps + " FPS is too high for audio capture (maximum "
+                result.Message = "Simulation frame rate " + simulationFps + " FPS is too high for audio capture (maximum "
                     + maxAudioFps + " FPS at " + AudioSettings.outputSampleRate + " Hz with a "
-                    + AudioSettings.GetConfiguration().dspBufferSize + "-sample audio buffer). / 帧率过高，音频无法捕获，最高 "
-                    + maxAudioFps + " 帧/秒。";
+                    + AudioSettings.GetConfiguration().dspBufferSize + "-sample audio buffer). / 内部帧率 " + simulationFps + " 过高，音频无法捕获，最高 "
+                    + maxAudioFps + " 帧/秒。" + BufferSizeHint(simulationFps);
                 Cleanup(frameCapture, encoder, restoreEditor: true, deleteTemp: true);
                 Finish(onComplete, result);
                 yield break;
@@ -236,7 +241,7 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
             // A DSP buffer switch reloads the level song asynchronously; playback must not start on the
             // cleared clip.
             int songReloadWait = 0;
-            while (audioBuffer.IsReloadingSong && !IsCancellationRequested && songReloadWait < settings.ChartRenderFps * 15)
+            while (audioBuffer.IsReloadingSong && !IsCancellationRequested && songReloadWait < simulationFps * 15)
             {
                 songReloadWait++;
                 DetailText = "Reloading level audio...";
@@ -274,7 +279,7 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
             }
 
             int waitFrames = 0;
-            while (!IsCancellationRequested && waitFrames < settings.ChartRenderFps * 10)
+            while (!IsCancellationRequested && waitFrames < simulationFps * 10)
             {
                 if (ADOBase.conductor != null && IsPlaybackScheduled())
                 {
@@ -310,7 +315,7 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
             if (renderRange.IsPartial)
             {
                 int readyWaitFrames = 0;
-                int readyWaitLimit = settings.ChartRenderFps * 20;
+                int readyWaitLimit = simulationFps * 20;
                 while (!IsCancellationRequested && readyWaitFrames < readyWaitLimit && !IsPartialRangeCaptureReady())
                 {
                     readyWaitFrames++;
@@ -348,16 +353,16 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
                     + " floor=" + GetPrimaryPlayerFloor() + ".");
             }
 
-            Time.captureFramerate = Math.Max(1, settings.ChartRenderFps);
+            Time.captureFramerate = simulationFps;
             if (VideoBackgroundSyncPatches.HasActiveVideoBackground())
             {
-                Application.targetFrameRate = Math.Max(1, settings.ChartRenderFps);
+                Application.targetFrameRate = simulationFps;
                 WriteLog("Video background detected. Render processing capped to "
                     + Application.targetFrameRate + " FPS for continuous decoding.");
             }
             else
             {
-                Application.targetFrameRate = Math.Max(1000, settings.ChartRenderFps * 4);
+                Application.targetFrameRate = Math.Max(1000, simulationFps * 4);
             }
 
             int fps = Math.Max(1, settings.ChartRenderFps);
@@ -376,7 +381,7 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
                 renderDurationSeconds = CalculateTotalDuration();
                 int totalFrames = Math.Max(1, Mathf.CeilToInt((float)(renderDurationSeconds * fps)));
                 progress.SetTotalFrames(totalFrames);
-                audioCapture = new ChartUnityAudioCapture(capturedAudioPath, fps);
+                audioCapture = new ChartUnityAudioCapture(capturedAudioPath, simulationFps);
                 audioCapture.Begin();
                 framePipeline = new ChartRenderFramePipeline(budget);
                 encoder = new FfmpegEncoder(
@@ -406,7 +411,8 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
                 encoder.BeginVideo();
                 EncoderName = encoder.EncoderName;
                 BeginForcedVisualClock();
-                SetForcedFrameTimeFromAudioCursor(0);
+                frameClock = new ChartRenderFrameClock(simulationFps, audioCapture.BufferSeconds);
+                SetForcedFrameTime(0);
                 AutoPlaybackEndFloor = renderRange.AutoPlaybackEndFloor;
                 if (configuration.PlaybackMode == ChartRenderPlaybackMode.RendererControlled)
                 {
@@ -438,6 +444,7 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
                 yield break;
             }
 
+            int simulationStep = 0;
             int requestedFrames = 0;
             int completionFrame = -1;
             int manualCompletionTailFrames = Mathf.Max(0, Mathf.CeilToInt(Math.Max(0f, settings.ChartRenderCompletionTailSeconds) * fps));
@@ -467,13 +474,24 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
                 if (!Try(() =>
                 {
                     audioCapture!.CaptureFrame();
-                    if (ChartRenderCustomFrameRate.ShouldCaptureFrame())
+                    // Sample at t=0, 1/outputFps, ...; finish all audio steps even for the last frame.
+                    if (simulationStep % stepsPerFrame == 0)
                     {
-                        framePipeline!.RequestFrame(frameCapture!, requestedFrames);
+                        if (ChartRenderCustomFrameRate.ShouldCaptureFrame())
+                        {
+                            framePipeline!.RequestFrame(frameCapture!, requestedFrames);
+                        }
+                        else
+                        {
+                            framePipeline!.RepeatLastFrame(requestedFrames);
+                        }
                     }
-                    else
+
+                    SetForcedFrameTime(++simulationStep);
+                    if (simulationStep % stepsPerFrame != 0)
                     {
-                        framePipeline!.RepeatLastFrame(requestedFrames);
+                        DrainReadyFrames(framePipeline!, encoder!);
+                        return;
                     }
 
                     requestedFrames++;
@@ -482,7 +500,6 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
                         LogSongState("Render frame " + requestedFrames);
                     }
 
-                    SetForcedFrameTimeFromAudioCursor(requestedFrames);
                     ChartRenderDiagnostics.LogFrame(requestedFrames, renderFrameLimit);
                     DrainReadyFrames(framePipeline!, encoder!);
                     if (completionFrame < 0 && apiTask.IsFinishRequested)
@@ -549,9 +566,11 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
                 double videoSeconds = requestedFrames / (double)Math.Max(1, settings.ChartRenderFps);
                 WriteLog("Audio capture complete. samples=" + audioCapture.CapturedSampleFrames
                     + " audioSeconds=" + Number(audioCapture.CapturedSeconds)
+                    + " simulationSteps=" + simulationStep
                     + " videoFrames=" + requestedFrames
                     + " videoSeconds=" + Number(videoSeconds)
-                    + " deltaAudioMinusVideo=" + Number(audioCapture.CapturedSeconds - videoSeconds) + ".");
+                    + " deltaAudioMinusVideo=" + Number(audioCapture.CapturedSeconds - videoSeconds)
+                    + " clockResyncs=" + (frameClock?.ResyncCount ?? 0) + ".");
             }
 
             audioCapture?.Dispose();
@@ -943,33 +962,23 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
             return renderRange.HasReachedEnd();
         }
 
-        // Highest frame rate at which every video frame still covers at least one DSP buffer, or 0 when
-        // the audio configuration cannot be read.
-        private static int GetMaxAudioCaptureFps()
+        private static string BufferSizeHint(int framesPerSecond)
         {
-            try
-            {
-                int sampleRate = AudioSettings.outputSampleRate;
-                int buffer = AudioSettings.GetConfiguration().dspBufferSize;
-                return sampleRate > 0 && buffer > 0 ? sampleRate / buffer : 0;
-            }
-            catch
-            {
-                return 0;
-            }
+            int buffer = ChartRenderAudioBuffer.GetBufferSizeFor(framesPerSecond);
+            return buffer <= 0
+                ? "请降低帧率。"
+                : "可以降低帧率，或者在游戏设置里把“音频缓存长度”调到 " + buffer + " 或更小。";
         }
 
-        private double GetFrameTime(int index)
+        private void SetForcedFrameTime(int index)
         {
-            return index / (double)Math.Max(1, settings.ChartRenderFps);
-        }
-
-        private void SetForcedFrameTimeFromAudioCursor(int index)
-        {
-            double seconds = audioCapture == null ? GetFrameTime(index) : audioCapture.CapturedSeconds;
-            if (seconds <= 0.0 && index > 0)
+            int resyncsBefore = frameClock!.ResyncCount;
+            double seconds = frameClock.GetSeconds(index, audioCapture == null ? 0.0 : audioCapture.CapturedSeconds);
+            if (resyncsBefore == 0 && frameClock.ResyncCount > 0)
             {
-                seconds = GetFrameTime(index);
+                WriteLog("Frame clock moved onto the captured audio at frame " + index
+                    + ". audioSeconds=" + Number(audioCapture == null ? 0.0 : audioCapture.CapturedSeconds)
+                    + " frameSeconds=" + Number(index / (double)SimulationFps) + ".");
             }
 
             ChartRenderVisualClock.SetFrameTime(seconds, GetRenderPitch());
@@ -985,7 +994,7 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
                 ? SanitizeBeginningSongPosition(conductor, dspStartSongPosition)
                 : dspStartSongPosition;
             ChartRenderVisualClock.Begin(startSongPosition);
-            ChartRenderCompatibility.Begin(settings.ChartRenderFps, CapturesGameView);
+            ChartRenderCompatibility.Begin(SimulationFps, CapturesGameView);
 
             int inputOffsetMs = 0;
             try
