@@ -477,7 +477,9 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
                     // Sample at t=0, 1/outputFps, ...; finish all audio steps even for the last frame.
                     if (simulationStep % stepsPerFrame == 0)
                     {
-                        if (ChartRenderCustomFrameRate.ShouldCaptureFrame())
+                        // Only the bare camera has no live HUD. The final screen already has the
+                        // game's held world; offscreen capture holds it before drawing its canvases.
+                        if (CapturesGameView || ChartRenderCustomFrameRate.ShouldRefreshWorld())
                         {
                             framePipeline!.RequestFrame(frameCapture!, requestedFrames);
                         }
