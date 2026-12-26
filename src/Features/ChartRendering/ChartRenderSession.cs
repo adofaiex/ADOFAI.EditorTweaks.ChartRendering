@@ -222,15 +222,15 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
             int simulationFps = SimulationFps;
             int stepsPerFrame = simulationFps / Math.Max(1, settings.ChartRenderFps);
             WriteLog("Render simulationFps=" + simulationFps + " outputFps=" + settings.ChartRenderFps + " stepsPerFrame=" + stepsPerFrame);
-            int maxAudioFps = ChartRenderAudioBuffer.GetMaxFramesPerSecond();
+            int maxAudioFps = ChartRenderAudioBuffer.GetMaxFramesPerSecond(out int audioRate, out int audioBufferSize);
             if (maxAudioFps > 0 && simulationFps > maxAudioFps)
             {
                 result.Success = false;
                 result.ErrorCode = ChartRenderErrorCode.InitializationFailed;
                 result.Message = "Simulation frame rate " + simulationFps + " FPS is too high for audio capture (maximum "
-                    + maxAudioFps + " FPS at " + AudioSettings.outputSampleRate + " Hz with a "
-                    + AudioSettings.GetConfiguration().dspBufferSize + "-sample audio buffer). / 内部帧率 " + simulationFps + " 过高，音频无法捕获，最高 "
-                    + maxAudioFps + " 帧/秒。" + BufferSizeHint(simulationFps);
+                    + maxAudioFps + " FPS at " + audioRate + " Hz with a "
+                    + audioBufferSize + "-sample audio buffer). / 内部帧率 " + simulationFps + " 过高，音频无法捕获，最高 "
+                    + maxAudioFps + " 帧/秒。" + BufferSizeHint(simulationFps, audioRate);
                 Cleanup(frameCapture, encoder, restoreEditor: true, deleteTemp: true);
                 Finish(onComplete, result);
                 yield break;
@@ -568,6 +568,7 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
                 double videoSeconds = requestedFrames / (double)Math.Max(1, settings.ChartRenderFps);
                 WriteLog("Audio capture complete. samples=" + audioCapture.CapturedSampleFrames
                     + " audioSeconds=" + Number(audioCapture.CapturedSeconds)
+                    + " cancelRequested=" + IsCancellationRequested
                     + " simulationSteps=" + simulationStep
                     + " videoFrames=" + requestedFrames
                     + " videoSeconds=" + Number(videoSeconds)
@@ -964,9 +965,9 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
             return renderRange.HasReachedEnd();
         }
 
-        private static string BufferSizeHint(int framesPerSecond)
+        private static string BufferSizeHint(int framesPerSecond, int sampleRate)
         {
-            int buffer = ChartRenderAudioBuffer.GetBufferSizeFor(framesPerSecond);
+            int buffer = ChartRenderAudioBuffer.GetBufferSizeFor(framesPerSecond, sampleRate);
             return buffer <= 0
                 ? "请降低帧率。"
                 : "可以降低帧率，或者在游戏设置里把“音频缓存长度”调到 " + buffer + " 或更小。";

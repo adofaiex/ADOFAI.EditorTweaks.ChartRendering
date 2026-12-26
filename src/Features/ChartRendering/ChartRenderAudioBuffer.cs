@@ -35,26 +35,32 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
 
         public static int RequiredDspBufferSize => RenderDspBufferSize;
 
-        // Highest frame rate a render can capture audio for: every video frame must cover at least one
-        // DSP buffer. Uses the buffer a render would run with (see Begin). 0 when unknown.
-        public static int GetMaxFramesPerSecond()
+        // Read both values together: during an audio device change either Unity query can
+        // fail. Do not expose a partial snapshot or prevent the rest of the page from loading.
+        public static int GetMaxFramesPerSecond(out int sampleRate, out int bufferSize)
         {
             try
             {
-                int buffer = Math.Min(AudioSettings.GetConfiguration().dspBufferSize, RenderDspBufferSize);
-                int sampleRate = AudioSettings.outputSampleRate;
-                return sampleRate > 0 && buffer > 0 ? sampleRate / buffer : 0;
+                sampleRate = AudioSettings.outputSampleRate;
+                bufferSize = AudioSettings.GetConfiguration().dspBufferSize;
+                if (sampleRate > 0 && bufferSize > 0)
+                {
+                    // Begin temporarily reduces larger buffers before capture.
+                    return sampleRate / Math.Min(bufferSize, RenderDspBufferSize);
+                }
             }
-            catch
+            catch (Exception)
             {
-                return 0;
+                // Unknown until the next refresh. Render startup performs its own fresh check.
             }
+
+            sampleRate = bufferSize = 0;
+            return 0;
         }
 
         // Largest buffer the game offers (64, 128, 256...) that still allows this frame rate, or 0.
-        public static int GetBufferSizeFor(int framesPerSecond)
+        public static int GetBufferSizeFor(int framesPerSecond, int sampleRate)
         {
-            int sampleRate = AudioSettings.outputSampleRate;
             for (int buffer = RenderDspBufferSize; buffer >= SmallestGameBufferSize; buffer /= 2)
             {
                 if (sampleRate / buffer >= framesPerSecond)
@@ -69,11 +75,12 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
         // Read by the settings page.
         public static Dictionary<string, object> BuildState()
         {
+            int maxFps = GetMaxFramesPerSecond(out int sampleRate, out int bufferSize);
             return new Dictionary<string, object>
             {
-                ["sampleRate"] = AudioSettings.outputSampleRate,
-                ["bufferSize"] = AudioSettings.GetConfiguration().dspBufferSize,
-                ["maxFps"] = GetMaxFramesPerSecond()
+                ["sampleRate"] = sampleRate,
+                ["bufferSize"] = bufferSize,
+                ["maxFps"] = maxFps
             };
         }
 
