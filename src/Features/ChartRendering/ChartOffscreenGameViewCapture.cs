@@ -39,6 +39,10 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
         private readonly Dictionary<Canvas, CanvasState> trackedCanvases = new Dictionary<Canvas, CanvasState>();
         private readonly HashSet<int> ignoredCanvasIds = new HashSet<int>();
         private Camera[] cameraBuffer = new Camera[16];
+        private RenderTexture? heldWorld;
+        private bool hasWorld;
+        private int snapshots;
+        private int holds;
         private bool disposed;
 
         public ChartOffscreenGameViewCapture(int width, int height, string captureFormat, string previewMode)
@@ -81,6 +85,7 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
                 previewCanvas = CreatePreviewCanvas(previewMode);
                 rootObject.AddComponent<ChartOffscreenCaptureDriver>().Tick = Refresh;
                 Refresh();
+                Camera.onPreCull += BeforeUi;
             }
             catch
             {
@@ -123,6 +128,12 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
             }
 
             disposed = true;
+            Camera.onPreCull -= BeforeUi;
+            if (heldWorld != null)
+            {
+                heldWorld.Release();
+                UnityEngine.Object.Destroy(heldWorld);
+            }
             RestoreAll();
             if (rootObject != null)
             {
@@ -132,6 +143,10 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
             captureTarget.Release();
             UnityEngine.Object.Destroy(captureTarget);
             ChartRenderDiagnostics.Log("Offscreen game view capture restored.");
+            if (snapshots > 0)
+            {
+                ChartRenderDiagnostics.Log("Offscreen world snapshots=" + snapshots + " holds=" + holds + " (simulation steps, before UI).");
+            }
         }
 
         // Runs every LateUpdate (before canvases are rebuilt and cameras render) so cameras and
@@ -145,6 +160,52 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
 
             RefreshCameras();
             RefreshCanvases();
+        }
+
+        // The first UI camera clears depth only. At this point the world is complete but neither
+        // UI camera has drawn yet. Run even between output frames: the game can refresh there.
+        private void BeforeUi(Camera camera)
+        {
+            if (disposed || camera != cameraCanvasUiCamera) return;
+
+            bool refresh = ChartRenderCustomFrameRate.ShouldRefreshWorld();
+            if (!ChartRenderCustomFrameRate.IsLimited)
+            {
+                hasWorld = false;
+                return;
+            }
+
+            if (heldWorld == null)
+            {
+                heldWorld = new RenderTexture(Width, Height, 0, RenderTextureFormat.ARGB32)
+                {
+                    name = "ChartRendering_HeldWorld",
+                    useMipMap = false,
+                    antiAliasing = 1
+                };
+            }
+            if (!heldWorld.IsCreated())
+            {
+                hasWorld = false;
+                if (!heldWorld.Create())
+                {
+                    Camera.onPreCull -= BeforeUi;
+                    ChartRenderDiagnostics.Log("Offscreen world snapshot allocation failed; continuing without frame limiting.");
+                    return;
+                }
+            }
+
+            if (refresh || !hasWorld)
+            {
+                Graphics.CopyTexture(captureTarget, heldWorld);
+                hasWorld = true;
+                snapshots++;
+            }
+            else
+            {
+                Graphics.CopyTexture(heldWorld, captureTarget);
+                holds++;
+            }
         }
 
         private void RefreshCameras()

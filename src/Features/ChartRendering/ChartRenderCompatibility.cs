@@ -687,33 +687,45 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
             RunOtherAdapters(ChartRenderQuartzAdapter.End, "Quartz end");
             lock (Sync)
             {
-                if (active)
+                // JALib can bind a viewer mid-render whose CurrentTicks getter is no longer
+                // usable at teardown. Never let that abort CompleteVideo / MuxAudioFile.
+                try
                 {
-                    double real = ReadJipperTicksLocked();
-                    double mapped = MapTicksLocked(real);
-                    realtimeOriginRealTicks = real;
-                    realtimeOriginMappedTicks = mapped;
-                    clockInitialized = true;
-                    ChartRenderDiagnostics.Log("Jipper KeyViewer render clock ended. frames=" + lastFrameIndex
-                        + " videoSeconds=" + (virtualTicks / TickRate).ToString("0.###")
-                        + " clockReads=" + clockReads
-                        + " inputEvents=" + inputEvents
-                        + " textureFixes=" + textureFixes
-                        + " rainPoolAllocations=" + jipperRainAllocations
-                        + " handoff=continuous.");
+                    if (active)
+                    {
+                        double real = ReadJipperTicksLocked();
+                        double mapped = MapTicksLocked(real);
+                        realtimeOriginRealTicks = real;
+                        realtimeOriginMappedTicks = mapped;
+                        clockInitialized = true;
+                        ChartRenderDiagnostics.Log("Jipper KeyViewer render clock ended. frames=" + lastFrameIndex
+                            + " videoSeconds=" + (virtualTicks / TickRate).ToString("0.###")
+                            + " clockReads=" + clockReads
+                            + " inputEvents=" + inputEvents
+                            + " textureFixes=" + textureFixes
+                            + " rainPoolAllocations=" + jipperRainAllocations
+                            + " handoff=continuous.");
+                    }
                 }
-
-                active = false;
-                discoveryEnabled = false;
-                baselineSet = false;
-                virtualTicks = 0.0;
-                JipperPresses.Clear();
-                // The capture is disposed after the render; do not keep it (or its pools) around.
-                offscreenCapture = null;
-                RepurgeJipperPools.Clear();
-                JipperPoolTopUps.Clear();
-                currentJipperPools = null;
-                jipperRepurgesLeft = 0;
+                catch (Exception exception)
+                {
+                    clockInitialized = false;
+                    LogAdapterFailure("Jipper end", exception);
+                }
+                finally
+                {
+                    active = false;
+                    discoveryEnabled = false;
+                    baselineSet = false;
+                    virtualTicks = 0.0;
+                    JipperPresses.Clear();
+                    // The capture is disposed after the render; do not keep it (or its pools) around.
+                    offscreenCapture = null;
+                    RepurgeJipperPools.Clear();
+                    JipperPoolTopUps.Clear();
+                    currentJipperPools = null;
+                    jipperRepurgesLeft = 0;
+                }
             }
         }
 
@@ -764,7 +776,20 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
             }
             catch (Exception exception)
             {
-                ChartRenderDiagnostics.Log("Key viewer compatibility (" + what + ") failed: " + exception.Message);
+                LogAdapterFailure(what, exception);
+            }
+        }
+
+        private static void LogAdapterFailure(string what, Exception exception)
+        {
+            try
+            {
+                ChartRenderDiagnostics.Log("Key viewer compatibility (" + what + ") failed: "
+                    + exception.GetType().Name + ": " + exception.Message);
+            }
+            catch
+            {
+                // Even a failed diagnostic write must not interrupt teardown.
             }
         }
 

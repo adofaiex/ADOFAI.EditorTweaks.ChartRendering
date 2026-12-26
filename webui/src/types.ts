@@ -29,6 +29,8 @@ export interface SettingsState {
   ChartRenderWidth: number;
   ChartRenderHeight: number;
   ChartRenderFps: number;
+  ChartRenderHighPrecision: boolean;
+  ChartRenderSimulationFps: number;
   ChartRenderCrf: number;
   // small / standard / high / lossless, or custom (CRF + bitrate as entered).
   ChartRenderQualityTier: string;
@@ -122,6 +124,8 @@ export interface WebUiState {
   ffmpeg: FfmpegState;
   update: UpdateState;
   quality: QualityState;
+  // Missing when the page is newer than the mod. maxFps 0 means unknown.
+  audio?: { sampleRate: number; bufferSize: number; maxFps: number };
   chart: ChartState;
   disk: { export: DriveState; workspace: DriveState };
   workspace: WorkspaceState;

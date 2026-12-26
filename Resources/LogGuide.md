@@ -52,7 +52,9 @@
 
 | 现象 | 日志里找什么 | 原因和建议 |
 |---|---|---|
-| 视频没有声音 | `AudioRenderer produced no usable samples`、`Frame rate ... is too high for audio capture` | 帧率太高（48 kHz 下超过约 187 帧/秒时每帧不足一个音频缓冲）。降到 180 以下 |
+| 视频没有声音 | `AudioRenderer produced no usable samples`、`Simulation frame rate ... is too high for audio capture` | 帧率太高，每帧不足一个音频缓冲（48 kHz 下缓冲 256 最高约 187 帧/秒，128 为 375，64 为 750）。降低帧率，或在游戏设置里把“音频缓存长度”调小 |
+| 球的运动忽快忽慢、音画不同步 | `clockResyncs=`、`Frame clock moved onto the captured audio` | `clockResyncs` 正常为 0；大于 0 说明音频与模拟时间偏差超出容差，时钟进行了校正 |
+| 谱面限帧时按键雨也停顿 | `Custom frame rate`、`Offscreen world` | 离屏模式只复用谱面底图；刷新和复用次数按内部模拟步计，不是成片帧数 |
 | 视频没有音乐、只有音效 | `Render audio DSP buffer`、`Level song reloaded`、Player.log 里的音频报错 | 旧版本问题已修复；先确认 Mod 是最新版 |
 | 合成失败，提示空间不足 | `FFmpeg audio mux failed with exit code -28`、`No space left on device` | 硬盘满了。成片加临时文件大约需要两倍成片大小的空间。清理硬盘，或降一档画质 |
 | 合成失败，其他退出码 | `FFmpeg audio mux failed with exit code`，后面跟着 FFmpeg 的报错原文 | 看报错原文；常见原因：自定义合成参数写错、容器和音频格式不兼容（MOV 不能装 FLAC，会自动改成 ALAC） |

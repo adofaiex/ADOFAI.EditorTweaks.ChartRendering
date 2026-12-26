@@ -1059,6 +1059,8 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.WebUi
                     case "ChartRenderExportDirectory": settings.ChartRenderExportDirectory = GetString(change.Value, settings.ChartRenderExportDirectory); break;
                     case "ChartRenderWidth": settings.ChartRenderWidth = GetInt(change.Value, settings.ChartRenderWidth); break;
                     case "ChartRenderHeight": settings.ChartRenderHeight = GetInt(change.Value, settings.ChartRenderHeight); break;
+                    case "ChartRenderHighPrecision": settings.ChartRenderHighPrecision = GetBool(change.Value, settings.ChartRenderHighPrecision); break;
+                    case "ChartRenderSimulationFps": settings.ChartRenderSimulationFps = GetInt(change.Value, settings.ChartRenderSimulationFps); break;
                     case "ChartRenderFps": settings.ChartRenderFps = GetInt(change.Value, settings.ChartRenderFps); break;
                     case "ChartRenderCrf": settings.ChartRenderCrf = GetInt(change.Value, settings.ChartRenderCrf); break;
                     case "ChartRenderQualityTier": settings.ChartRenderQualityTier = GetString(change.Value, settings.ChartRenderQualityTier); break;

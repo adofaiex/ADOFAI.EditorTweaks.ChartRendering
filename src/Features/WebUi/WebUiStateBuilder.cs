@@ -80,6 +80,7 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.WebUi
                 ["update"] = Features.ChartRendering.ChartUpdateChecker.BuildState(),
                 ["render"] = BuildRenderState(renderTask),
                 ["quality"] = ChartRenderQualityTiers.BuildState(Main.Settings),
+                ["audio"] = Features.ChartRendering.ChartRenderAudioBuffer.BuildState(),
                 ["chart"] = Cached(ref chartCache, ref chartCacheTime, 2f, BuildChartState),
                 ["disk"] = Cached(ref diskCache, ref diskCacheTime, 5f, BuildDiskState),
                 ["workspace"] = Cached(ref workspaceCache, ref workspaceCacheTime, 5f, () => ChartRenderWorkspace.BuildState(Main.Settings)),
@@ -188,42 +189,74 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.WebUi
             }
         }
 
-        // Free bytes on a ready drive, or -1 when unknown. Mono has been seen reporting 0 free
-        // bytes for a ready volume (mono bug 513477). A zero means "disk full" to the page, so
-        // confirm it with Windows directly; if Windows cannot answer either, the value is unknown
-        // rather than a full disk.
+        // Free bytes on a ready drive, or -1 when unknown. The page can briefly show < 1 MB even on a
+        // drive with plenty of space. Confirm a near-zero reading over time before warning.
         internal static long VerifiedFreeBytes(DriveInfo drive)
         {
-            long free = drive.AvailableFreeSpace;
-            if (free > 0)
-            {
-                return free;
-            }
-
             string root = drive.RootDirectory.FullName;
-            if (!TryGetFreeBytesNative(root, out long native))
+            long free = drive.AvailableFreeSpace;
+            long total = -1;
+            if (free < SuspiciousFreeBytes)
             {
-                return -1;
+                long managed = free;
+                if (!TryGetFreeBytesNative(root, out free, out total) || total <= 0)
+                {
+                    free = -1;
+                }
+
+                LogSuspiciousReading(root, managed, free, total);
             }
 
-            bool firstMismatch;
             // The folder picker calls this from an HTTP thread.
-            lock (loggedDiskMismatches)
+            lock (driveReadings)
             {
-                firstMismatch = native != free && loggedDiskMismatches.Add(root);
-            }
+                if (!driveReadings.TryGetValue(root, out DriveReading reading))
+                {
+                    driveReadings[root] = reading = new DriveReading();
+                }
 
-            if (firstMismatch)
-            {
-                Main.Log("[WebUI] DriveInfo reported " + free + " free bytes on " + root
-                    + "; GetDiskFreeSpaceEx reports " + native + ". Using the native value.");
+                return reading.Accept(free, DateTime.UtcNow);
             }
-
-            return native;
         }
 
-        // One line per drive at most: a broken DriveInfo would otherwise log every refresh.
-        private static readonly HashSet<string> loggedDiskMismatches = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private const long SuspiciousFreeBytes = 1024 * 1024;
+        private static readonly TimeSpan FullDiskConfirmation = TimeSpan.FromSeconds(12);
+        private static readonly Dictionary<string, DriveReading> driveReadings = new Dictionary<string, DriveReading>(StringComparer.OrdinalIgnoreCase);
+        private static int suspiciousReadingsLogged;
+
+        internal sealed class DriveReading
+        {
+            private long lastGood = -1;
+            private DateTime? lowSince;
+
+            public long Accept(long free, DateTime now)
+            {
+                if (free >= SuspiciousFreeBytes)
+                {
+                    lowSince = null;
+                    return lastGood = free;
+                }
+
+                if (free < 0)
+                {
+                    lowSince = null;
+                    return lastGood;
+                }
+
+                lowSince = lowSince ?? now;
+                return now - lowSince.Value >= FullDiskConfirmation ? free : lastGood;
+            }
+        }
+
+        private static void LogSuspiciousReading(string root, long managed, long native, long total)
+        {
+            // A broken reading would otherwise log every refresh.
+            if (System.Threading.Interlocked.Increment(ref suspiciousReadingsLogged) <= 10)
+            {
+                Main.Log("[WebUI] Almost no free space reported on " + root + ": DriveInfo=" + managed
+                    + " GetDiskFreeSpaceEx=" + native + " total=" + total + ".");
+            }
+        }
 
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]
@@ -234,13 +267,15 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.WebUi
             out ulong totalNumberOfFreeBytes);
 
         // True when Windows answered; bytes may legitimately be 0 on a full volume.
-        private static bool TryGetFreeBytesNative(string root, out long bytes)
+        private static bool TryGetFreeBytesNative(string root, out long bytes, out long total)
         {
             bytes = 0;
+            total = 0;
             try
             {
-                if (GetDiskFreeSpaceExW(root, out ulong free, out _, out _))
+                if (GetDiskFreeSpaceExW(root, out ulong free, out ulong size, out _))
                 {
+                    total = size > (ulong)long.MaxValue ? long.MaxValue : (long)size;
                     bytes = free > (ulong)long.MaxValue ? long.MaxValue : (long)free;
                     return true;
                 }
@@ -331,6 +366,8 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.WebUi
                 ["ChartRenderWidth"] = settings.ChartRenderWidth,
                 ["ChartRenderHeight"] = settings.ChartRenderHeight,
                 ["ChartRenderFps"] = settings.ChartRenderFps,
+                ["ChartRenderHighPrecision"] = settings.ChartRenderHighPrecision,
+                ["ChartRenderSimulationFps"] = settings.ChartRenderSimulationFps,
                 ["ChartRenderCrf"] = settings.ChartRenderCrf,
                 ["ChartRenderQualityTier"] = settings.ChartRenderQualityTier ?? string.Empty,
                 ["ChartRenderDiagnosticMode"] = settings.ChartRenderDiagnosticMode,
