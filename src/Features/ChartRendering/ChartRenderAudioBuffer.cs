@@ -35,31 +35,59 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
 
         public static int RequiredDspBufferSize => RenderDspBufferSize;
 
-        // Read both values together: during an audio device change either Unity query can
-        // fail. Do not expose a partial snapshot or prevent the rest of the page from loading.
-        public static int GetMaxFramesPerSecond(out int sampleRate, out int bufferSize)
+        // A device switch can invalidate the entire snapshot. Never combine values from
+        // separate Unity calls, and never keep an invalid configuration for Restore().
+        private static bool TryReadConfiguration(out AudioConfiguration configuration)
         {
             try
             {
-                sampleRate = AudioSettings.outputSampleRate;
-                bufferSize = AudioSettings.GetConfiguration().dspBufferSize;
-                if (sampleRate > 0 && bufferSize > 0)
+                configuration = AudioSettings.GetConfiguration();
+                if (configuration.dspBufferSize > 0 && configuration.sampleRate >= configuration.dspBufferSize)
                 {
-                    // Begin temporarily reduces larger buffers before capture.
-                    return sampleRate / Math.Min(bufferSize, RenderDspBufferSize);
+                    return true;
                 }
             }
             catch (Exception)
             {
-                // Unknown until the next refresh. Render startup performs its own fresh check.
+                // The page can show unknown values; capture must have a usable snapshot.
             }
 
-            sampleRate = bufferSize = 0;
-            return 0;
+            configuration = default;
+            return false;
+        }
+
+        private static AudioConfiguration RequireConfiguration()
+        {
+            if (TryReadConfiguration(out AudioConfiguration configuration) || TryReadConfiguration(out configuration))
+            {
+                return configuration;
+            }
+
+            throw new InvalidOperationException("Cannot read the audio configuration. Check the output device and retry."
+                + " / 无法读取音频配置，请检查音频输出设备后重试。");
+        }
+
+        // After a reset, check the actual buffer Unity selected, not the requested size.
+        public static AudioConfiguration RequireCaptureConfiguration(int simulationFps)
+        {
+            AudioConfiguration configuration = RequireConfiguration();
+            int maxFps = configuration.sampleRate / configuration.dspBufferSize;
+            if (simulationFps > maxFps)
+            {
+                int buffer = GetBufferSizeFor(simulationFps, configuration.sampleRate);
+                string hint = buffer <= 0 ? "请降低帧率。"
+                    : "可以降低帧率，或者在游戏设置里把“音频缓存长度”调到 " + buffer + " 或更小。";
+                throw new InvalidOperationException("Simulation frame rate " + simulationFps
+                    + " FPS is too high for audio capture (maximum " + maxFps + " FPS at " + configuration.sampleRate
+                    + " Hz with a " + configuration.dspBufferSize + "-sample audio buffer). / 内部帧率 "
+                    + simulationFps + " 过高，音频无法捕获，最高 " + maxFps + " 帧/秒。" + hint);
+            }
+
+            return configuration;
         }
 
         // Largest buffer the game offers (64, 128, 256...) that still allows this frame rate, or 0.
-        public static int GetBufferSizeFor(int framesPerSecond, int sampleRate)
+        private static int GetBufferSizeFor(int framesPerSecond, int sampleRate)
         {
             for (int buffer = RenderDspBufferSize; buffer >= SmallestGameBufferSize; buffer /= 2)
             {
@@ -75,11 +103,14 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
         // Read by the settings page.
         public static Dictionary<string, object> BuildState()
         {
-            int maxFps = GetMaxFramesPerSecond(out int sampleRate, out int bufferSize);
+            // Only the preview anticipates the temporary reduction performed by Begin().
+            int maxFps = TryReadConfiguration(out AudioConfiguration configuration)
+                ? configuration.sampleRate / Math.Min(configuration.dspBufferSize, RenderDspBufferSize)
+                : 0;
             return new Dictionary<string, object>
             {
-                ["sampleRate"] = sampleRate,
-                ["bufferSize"] = bufferSize,
+                ["sampleRate"] = configuration.sampleRate,
+                ["bufferSize"] = configuration.dspBufferSize,
                 ["maxFps"] = maxFps
             };
         }
@@ -113,7 +144,7 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
                 return;
             }
 
-            savedConfiguration = AudioSettings.GetConfiguration();
+            savedConfiguration = RequireConfiguration();
             active = true;
             int originalSize = savedConfiguration.dspBufferSize;
             if (originalSize <= RenderDspBufferSize)
