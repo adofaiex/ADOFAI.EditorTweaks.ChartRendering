@@ -187,8 +187,16 @@ scene=<ADOBase.sceneName> level=<controller.levelName> scnGame=<ADOBase.customLe
 当前定帧设计：
 
 ```text
-forcedSongPosition = startSongPosition + outputFrameIndex / fps * song.pitch
+forcedSongPosition = startSongPosition + simulationStep / simulationFps * song.pitch
 ```
+
+高精度模拟（实验性）默认关闭，此时内部帧率等于输出帧率。开启后每个模拟步都更新音频和按键时钟，每 `simulationFps / outputFps` 步输出一帧，进度、片尾和编码仍以输出帧计算。开启后会显著增加渲染时间。
+
+实现在 `ChartRenderFrameClock`。**不要改成直接用已捕获的音频长度**：离线音频按整个 DSP 缓冲到达，长度是一跳一跳的（48 kHz、256 采样、60 FPS 时每帧 16 ms，每秒有 7～8 帧是 21.3 ms）。1.1.4 及以前就是这么做的，球跟着歌曲位置走、镜头跟着 `Time.deltaTime` 走，球会相对画面忽快忽慢（“球飘”）。
+
+已捕获的音频只用来校验同步：正常渲染时两者相差不超过一个缓冲；超过 1.5 个缓冲说明丢了音频或音频来晚了，时钟会移到音频位置，并且只等待、不倒退。日志里的 `clockResyncs` 是校正过的帧数，正常应为 0。回归检查：`scripts/Test-FrameClock.ps1`。
+
+离屏捕获遇到 `SetFrameRate` 时，在第一台专用 UI 相机绘制前缓存或还原谱面底图，每个模拟步都跟踪游戏的刷新事件。按键显示等画布照常叠加。最终屏幕模式由游戏处理限帧；只有不含 UI 的纯摄像机模式可以重复整帧。
 
 `startSongPosition` 必须在播放 schedule 后读取，因为此时官方 countdown、起点和场景初始化已经完成。
 
@@ -476,7 +484,8 @@ FFmpeg 写入队列也按 `width * height * 4` 换算最大缓存帧数。队列
 
 - 不需要手工混合歌曲、打拍音、hold 音效、PlaySound。
 - pitch、音量、mixer、游戏实际播放时序都由 Unity 负责。
-- 音频容错按秒换算为当前输出帧数，120 FPS 不会再因为固定 30 帧仅得到 0.25 秒恢复时间。
+- 帧率上限 = 采样率 ÷ DSP 缓冲，因为每帧至少要够一个缓冲（48 kHz：256 → 187，128 → 375，64 → 750；输出最高 240，内部模拟最高 960，均受音频上限约束）。渲染只会把大于 256 的缓冲临时降到 256，不会为高帧率再往下降，因为 `AudioSettings.Reset` 会丢掉其他 Mod 加载的音效。需要 240 FPS 的玩家自己在游戏设置里把“音频缓存长度”调到 128 或 64。
+- 音频容错按秒换算为当前模拟步数，120 FPS 不会再因为固定 30 帧仅得到 0.25 秒恢复时间。
 
 Patch `scrSfx.PlaySfx(... InterfaceParent ...)` 的原因：
 
