@@ -196,6 +196,15 @@ forcedSongPosition = startSongPosition + simulationStep / simulationFps * song.p
 
 已捕获的音频只用来校验同步：正常渲染时两者相差不超过一个缓冲；超过 1.5 个缓冲说明丢了音频或音频来晚了，时钟会移到音频位置，并且只等待、不倒退。日志里的 `clockResyncs` 是校正过的帧数，正常应为 0。回归检查：`scripts/Test-FrameClock.ps1`。
 
+**收尾检查（60 FPS 输出）**：`requestedFrames` 只在一个输出区间的所有模拟步完成后增加。调用方请求结束和谱面结束都在该边界确定片尾帧数。最后一个区间必须完整采集，不能在取出最后一张画面后就结束。以下为 48 kHz、64 采样缓冲的内测记录（调用方请求结束，含 900 帧片尾）：
+
+| 内部 FPS | simulationSteps | videoFrames | audioSeconds | videoSeconds |
+|---:|---:|---:|---:|---:|
+| 240 | 52,992 | 13,248 | 220.800000 | 220.800000 |
+| 480 | 105,992 | 13,249 | 220.816000 | 220.816667 |
+
+取消与请求正常结束不同：可在任意模拟步中止，不补齐当前区间，也不合成成片。复测时在 4 倍或 8 倍模拟的采集中途取消，检查 `cancelRequested=True`、任务状态为 `Canceled`、未进入 `Muxing captured audio`，再启动一次渲染确认已释放资源。
+
 离屏捕获遇到 `SetFrameRate` 时，在第一台专用 UI 相机绘制前缓存或还原谱面底图，每个模拟步都跟踪游戏的刷新事件。按键显示等画布照常叠加。最终屏幕模式由游戏处理限帧；只有不含 UI 的纯摄像机模式可以重复整帧。
 
 `startSongPosition` 必须在播放 schedule 后读取，因为此时官方 countdown、起点和场景初始化已经完成。

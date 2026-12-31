@@ -13,6 +13,7 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
 
         private readonly string path;
         private readonly int sampleRate;
+        private readonly int dspBufferSize;
         private readonly int channelCount;
         private readonly int framesPerSecond;
         private readonly int recoveryDelayFrames;
@@ -31,8 +32,11 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
         {
             this.path = path;
             this.framesPerSecond = Math.Max(1, framesPerSecond);
-            sampleRate = AudioSettings.outputSampleRate;
-            channelCount = GetChannelCount(AudioSettings.speakerMode);
+            // Playback setup can span several frames after the initial audio check.
+            AudioConfiguration configuration = ChartRenderAudioBuffer.RequireCaptureConfiguration(this.framesPerSecond);
+            sampleRate = configuration.sampleRate;
+            dspBufferSize = configuration.dspBufferSize;
+            channelCount = GetChannelCount(configuration.speakerMode);
             recoveryDelayFrames = Math.Max(1, this.framesPerSecond * RecoveryDelaySeconds);
             noSampleGraceFramesAfterRecovery = Math.Max(1, this.framesPerSecond * NoSampleGraceSecondsAfterRecovery);
         }
@@ -83,8 +87,7 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
             consecutiveZeroSampleFrames = 0;
             recoveryAttempted = false;
             started = true;
-            int dspBufferSize = AudioSettings.GetConfiguration().dspBufferSize;
-            BufferSeconds = sampleRate <= 0 ? 0.0 : dspBufferSize / (double)sampleRate;
+            BufferSeconds = dspBufferSize / (double)sampleRate;
             ChartRenderDiagnostics.Log("AudioRenderer capture started. sampleRate=" + sampleRate
                 + " channels=" + channelCount
                 + " fps=" + framesPerSecond

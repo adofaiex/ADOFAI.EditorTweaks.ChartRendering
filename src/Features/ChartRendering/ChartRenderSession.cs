@@ -206,31 +206,21 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
                 ChartEncoderCapabilities.StartDetection();
             }
 
-            if (!Try(() => audioBuffer.Begin(), out failure))
-            {
-                result.Success = false;
-                result.ErrorCode = ChartRenderErrorCode.InitializationFailed;
-                result.Message = failure?.Message ?? "Failed to configure render audio.";
-                Cleanup(frameCapture, encoder, restoreEditor: true, deleteTemp: true);
-                Finish(onComplete, result);
-                yield break;
-            }
-
             // Offline audio capture advances in whole DSP buffers. When one simulation step is shorter than
             // one buffer (48 kHz / 256 samples: above ~187 FPS) AudioRenderer returns no samples and the
             // render used to stop after 5 seconds of silence. Fail up front with the real reason.
             int simulationFps = SimulationFps;
             int stepsPerFrame = simulationFps / Math.Max(1, settings.ChartRenderFps);
             WriteLog("Render simulationFps=" + simulationFps + " outputFps=" + settings.ChartRenderFps + " stepsPerFrame=" + stepsPerFrame);
-            int maxAudioFps = ChartRenderAudioBuffer.GetMaxFramesPerSecond();
-            if (maxAudioFps > 0 && simulationFps > maxAudioFps)
+            if (!Try(() =>
+            {
+                audioBuffer.Begin();
+                ChartRenderAudioBuffer.RequireCaptureConfiguration(simulationFps);
+            }, out failure))
             {
                 result.Success = false;
                 result.ErrorCode = ChartRenderErrorCode.InitializationFailed;
-                result.Message = "Simulation frame rate " + simulationFps + " FPS is too high for audio capture (maximum "
-                    + maxAudioFps + " FPS at " + AudioSettings.outputSampleRate + " Hz with a "
-                    + AudioSettings.GetConfiguration().dspBufferSize + "-sample audio buffer). / 内部帧率 " + simulationFps + " 过高，音频无法捕获，最高 "
-                    + maxAudioFps + " 帧/秒。" + BufferSizeHint(simulationFps);
+                result.Message = failure?.Message ?? "Failed to configure render audio.";
                 Cleanup(frameCapture, encoder, restoreEditor: true, deleteTemp: true);
                 Finish(onComplete, result);
                 yield break;
@@ -568,6 +558,7 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
                 double videoSeconds = requestedFrames / (double)Math.Max(1, settings.ChartRenderFps);
                 WriteLog("Audio capture complete. samples=" + audioCapture.CapturedSampleFrames
                     + " audioSeconds=" + Number(audioCapture.CapturedSeconds)
+                    + " cancelRequested=" + IsCancellationRequested
                     + " simulationSteps=" + simulationStep
                     + " videoFrames=" + requestedFrames
                     + " videoSeconds=" + Number(videoSeconds)
@@ -962,14 +953,6 @@ namespace ADOFAI.EditorTweaks.ChartRendering.Features.ChartRendering
         private bool HasReachedLevelEnd()
         {
             return renderRange.HasReachedEnd();
-        }
-
-        private static string BufferSizeHint(int framesPerSecond)
-        {
-            int buffer = ChartRenderAudioBuffer.GetBufferSizeFor(framesPerSecond);
-            return buffer <= 0
-                ? "请降低帧率。"
-                : "可以降低帧率，或者在游戏设置里把“音频缓存长度”调到 " + buffer + " 或更小。";
         }
 
         private void SetForcedFrameTime(int index)

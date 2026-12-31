@@ -41,7 +41,7 @@
 10. 按键显示 Mod（只在游戏画面模式）：见第五节。
 11. `AudioRenderer capture started. sampleRate=` → 开始录音。
 12. `Level end detected at frame N` → 谱面播放结束。
-13. `Audio capture complete. samples=` → 录音结束。
+13. `Audio capture complete. samples=` → 录音结束。 成功导出时，`simulationSteps` 应等于 `videoFrames × stepsPerFrame`；`audioSeconds` 与 `videoSeconds` 的差通常不超过一个 DSP 缓冲。`cancelRequested=True` 表示采集收尾时已请求取消，允许停在一个输出帧区间中途，不会进入正常合成。
 14. `Muxing captured audio.` / `FFmpeg mux args:` → 合成声音和画面（进度 92%–100%）。
 15. `Output size: X for Y s, average video Z Mbps (P% of the C Mbps cap)` → 成片大小、平均码率、用了上限的百分之多少。
 16. `Render complete: 路径` → 成功。
